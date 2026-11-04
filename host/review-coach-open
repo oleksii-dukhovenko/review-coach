@@ -62,10 +62,53 @@ vim_string() {
   printf "'%s'" "${1//\'/\'\'}"
 }
 
+changed_files() {
+  git diff --name-only "$1" "refs/review/$PR" -- ${FILE:+"$FILE"}
+}
+
+# The nearest folder at or above the file with a pubspec.yaml.
+pubspec_folder() {
+  local folder
+  folder="$(dirname "$1")"
+  until [ -f "$folder/pubspec.yaml" ] || [ "$folder" = "." ]; do folder="$(dirname "$folder")"; done
+  if [ -f "$folder/pubspec.yaml" ]; then echo "$folder"; fi
+}
+
+changed_dart_projects() {
+  local file
+  changed_files "$1" | while read -r file; do pubspec_folder "$file"; done | sort -u
+}
+
+# Missing, or older than the pubspec the PR checked out.
+packages_out_of_date() {
+  local package_list="$1/.dart_tool/package_config.json"
+  [ ! -f "$package_list" ] || [ "$1/pubspec.yaml" -nt "$package_list" ] || [ "$1/pubspec.lock" -nt "$package_list" ]
+}
+
+get_packages() {
+  local project="$1" tool=dart
+  grep -q "sdk: flutter" "$project/pubspec.yaml" && tool=flutter
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "$tool is not installed, so Dart files may be slow in Neovim."
+    return
+  fi
+  echo "Getting Dart packages for $project..."
+  (cd "$project" && "$tool" pub get >/dev/null </dev/null) || echo "Could not get packages for $project; Neovim may be slow."
+}
+
+# Without them the Dart language server keeps Neovim at full CPU.
+get_dart_packages() {
+  local project
+  changed_dart_projects "$1" | while read -r project; do
+    if packages_out_of_date "$project"; then get_packages "$project"; fi
+  done
+}
+
 open_neovim() {
   local merge_base
   merge_base="$(git -C "$CLONE" merge-base "refs/review/base-$PR" "refs/review/$PR")"
   cd "$CLONE"
+  get_dart_packages "$merge_base"
   if ! has_diffview; then
     echo "diffview.nvim not found; using Neovim's own diff. :qa moves to the next file."
     exec git -c difftool.prompt=false difftool --tool=nvimdiff "$merge_base" -- ${FILE:+"$FILE"}
