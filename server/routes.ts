@@ -203,7 +203,8 @@ export function buildRoutes(): Hono {
   });
 
   api.post(`${prPath}/open-in-editor`, async (context) => {
-    return context.json(await openInEditor(requirePr(context), context.req.query("file") || undefined));
+    const line = Number(context.req.query("line")) || undefined;
+    return context.json(await openInEditor(requirePr(context), context.req.query("file") || undefined, line));
   });
 
   api.post(`${prPath}/picture-nodes`, async (context) => context.json(await pictureNodes(requirePr(context).key)));

@@ -4,9 +4,10 @@ import type { Anatomy, Scene, ScenePart, TrainView } from "../../../server/scene
 import { drawableScene, drawableTrainScene } from "../anatomy/frame.ts";
 import { StoryPicture } from "../anatomy/StoryPicture.tsx";
 import { TrainPicture } from "../anatomy/TrainPicture.tsx";
-import { api, type JobRecord, type PictureNode, type PrPageData, type WalkthroughData } from "../api.ts";
+import { api, type JobRecord, type PictureNode, type PrPageData, type PrRoute, type WalkthroughData } from "../api.ts";
 import { Markdown } from "../components/basics.tsx";
 import { Icon } from "../components/Icon.tsx";
+import { OpenInNeovim } from "../components/OpenInNeovim.tsx";
 import type { ClickedNode } from "../components/Mermaid.tsx";
 import { Working } from "../components/Working.tsx";
 import { focusQuietly, useKeys, type KeyHandler } from "../keys.ts";
@@ -72,27 +73,32 @@ function storyLineOf(flowStep: FlowStep): string {
   return flowStep.inPlainWords || `${flowStep.actor}: ${flowStep.label}. ${flowStep.explanation}`;
 }
 
-function FlowStepItem({ flowStep, onOpenLine }: { flowStep: FlowStep; onOpenLine: OpenLine }) {
+type FlowStepProps = { route: PrRoute; flowStep: FlowStep; onOpenLine: OpenLine };
+
+function FlowStepItem({ route, flowStep, onOpenLine }: FlowStepProps) {
   return (
     <li>
       <span className="flow-step-story">{storyLineOf(flowStep)}</span>
       <span className="flow-step-code">
         <span className="mono">{flowStep.actor} · {flowStep.label}</span>
         <button className="link-button small" onClick={() => onOpenLine(flowStep.file, flowStep.line, "RIGHT")}>See the code</button>
+        <OpenInNeovim route={route} file={flowStep.file} line={flowStep.line} className="link-button small" label="Open in Neovim" />
       </span>
     </li>
   );
 }
 
 /** The run as a short story, from the moment it starts. */
-function PlainFlow({ moment, flow, onOpenLine }: { moment: string | undefined; flow: FlowStep[]; onOpenLine: OpenLine }) {
+type PlainFlowProps = { route: PrRoute; moment: string | undefined; flow: FlowStep[]; onOpenLine: OpenLine };
+
+function PlainFlow({ route, moment, flow, onOpenLine }: PlainFlowProps) {
   if (flow.length === 0) return null;
   return (
     <section className="lede-card">
       <h2>How it runs</h2>
       {moment ? <p className="flow-moment">{moment}:</p> : null}
       <ol className="plain-flow">
-        {flow.map((flowStep, flowIndex) => <FlowStepItem key={flowIndex} flowStep={flowStep} onOpenLine={onOpenLine} />)}
+        {flow.map((flowStep, flowIndex) => <FlowStepItem key={flowIndex} route={route} flowStep={flowStep} onOpenLine={onOpenLine} />)}
       </ol>
     </section>
   );
@@ -384,7 +390,7 @@ export function LedePage({ session, data, steps, goTo, actions, banners, extra, 
         <div className="lede-main">
           <StartHereCard story={data.walkthrough.story} />
           <AnatomyPictures session={session} data={data} onReload={onReload} />
-          <PlainFlow moment={data.walkthrough.story.moment} flow={data.walkthrough.flow} onOpenLine={session.openLine} />
+          <PlainFlow route={session.route} moment={data.walkthrough.story.moment} flow={data.walkthrough.flow} onOpenLine={session.openLine} />
           <StartReadingButton steps={steps} session={session} goTo={goTo} />
           {extra}
           <MoreAboutThisPr isOpen={isMoreOpen} onToggle={() => setMoreOpen(!isMoreOpen)}>

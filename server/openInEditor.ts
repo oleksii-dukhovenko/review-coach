@@ -40,6 +40,43 @@ export function diffviewCommand(mergeBase: string, file?: string): string {
   return `execute 'DiffviewOpen ${mergeBase} -- ' . fnameescape(${vimString(file)})`;
 }
 
+// - Keep in sync with JUMP_LUA in host/review-coach-open.
+// - Waits for diffview to show the file, then moves there.
+const JUMP_LUA = [
+  "local file, line = unpack(vim.g.review_coach_jump)",
+  "local path = vim.fn.fnamemodify(file, \":p\")",
+  "local function jump_when_shown(tries_left)",
+  "  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do",
+  "    local buffer = vim.api.nvim_win_get_buf(win)",
+  "    if vim.api.nvim_buf_get_name(buffer) == path then",
+  "      vim.api.nvim_set_current_win(win)",
+  "      vim.api.nvim_win_set_cursor(win, { math.min(line, vim.api.nvim_buf_line_count(buffer)), 0 })",
+  "      vim.cmd(\"normal! zz\")",
+  "      return",
+  "    end",
+  "  end",
+  "  if tries_left > 0 then vim.defer_fn(function() jump_when_shown(tries_left - 1) end, 100) end",
+  "end",
+  "jump_when_shown(50)",
+].join(" ");
+
+function isLineNumber(line: number | undefined): line is number {
+  return line !== undefined && Number.isInteger(line) && line > 0;
+}
+
+/** Neovim commands that put the cursor on one line of the new file. */
+export function jumpCommands(file: string, line: number): string[] {
+  if (!isLineNumber(line)) throw new Error("Unexpected line number");
+  return [`let g:review_coach_jump = [${vimString(file)}, ${line}]`, `lua ${JUMP_LUA}`];
+}
+
+/** Every Neovim command to run: the diff, then the jump when a line is given. */
+export function neovimCommands(mergeBase: string, file?: string, line?: number): string[] {
+  const openDiff = diffviewCommand(mergeBase, file);
+  if (!file || line === undefined) return [openDiff];
+  return [openDiff, ...jumpCommands(file, line)];
+}
+
 function isInsideCheckout(worktree: string, file: string | undefined): boolean {
   if (!file) return true;
   const fullPath = path.resolve(worktree, file);
@@ -47,27 +84,29 @@ function isInsideCheckout(worktree: string, file: string | undefined): boolean {
 }
 
 /** A link the computer's own review-coach-open handler turns into a Neovim window. */
-export function neovimLink(pr: PullRequest, file?: string): string {
+export function neovimLink(pr: PullRequest, file?: string, line?: number): string {
   const query = new URLSearchParams({ repo: `${pr.owner}/${pr.repo}`, pr: String(pr.number), base: pr.baseRef });
   if (file) query.set("file", file);
+  if (file && isLineNumber(line)) query.set("line", String(line));
   return `review-coach://open?${query}`;
 }
 
 export type OpenResult = { opened: true } | { link: string };
 
 /** Opens the PR's diff in Neovim: a terminal here, or a link for the browser when running in Docker. */
-export async function openInEditor(pr: PullRequest, file?: string): Promise<OpenResult> {
+export async function openInEditor(pr: PullRequest, file?: string, line?: number): Promise<OpenResult> {
   const terminal = pickTerminal();
   const canOpenHere = config.neovimMode !== "link" && terminal !== undefined && TERMINALS[terminal] !== undefined;
-  if (!canOpenHere) return { link: neovimLink(pr, file) };
-  await openTerminalHere(terminal!, pr, file);
+  if (!canOpenHere) return { link: neovimLink(pr, file, line) };
+  await openTerminalHere(terminal!, pr, file, line);
   return { opened: true };
 }
 
-async function openTerminalHere(terminal: string, pr: PullRequest, file?: string): Promise<void> {
+async function openTerminalHere(terminal: string, pr: PullRequest, file?: string, line?: number): Promise<void> {
   const { worktree, mergeBase } = await ensureCheckout(pr);
   if (!isInsideCheckout(worktree, file)) throw new Error("That file is outside this PR's checkout");
   // - A login shell finds nvim wherever it is installed.
-  const command = ["bash", "-lc", 'exec nvim -c "$1"', "nvim", diffviewCommand(mergeBase, file)];
+  const commandFlags = neovimCommands(mergeBase, file, line).flatMap((command) => ["-c", command]);
+  const command = ["bash", "-lc", 'exec nvim "$@"', "nvim", ...commandFlags];
   spawn(terminal, TERMINALS[terminal](worktree, command), { detached: true, stdio: "ignore" }).unref();
 }

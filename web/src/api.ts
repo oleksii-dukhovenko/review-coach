@@ -91,6 +91,14 @@ function prUrl(route: PrRoute): string {
   return `/api/pr/${route.owner}/${route.repo}/${route.number}`;
 }
 
+// - No file opens the whole PR; a line needs a file.
+function openQuery(file?: string, line?: number): string {
+  if (!file) return "";
+  const query = new URLSearchParams({ file });
+  if (line) query.set("line", String(line));
+  return `?${query}`;
+}
+
 export const api = {
   inbox: () => requestJson<Inbox>("GET", "/api/inbox"),
   refreshInbox: () => requestJson("POST", "/api/inbox/refresh"),
@@ -119,8 +127,8 @@ export const api = {
   snippet: (route: PrRoute, file: string, line: number) =>
     requestJson<Snippet>("GET", `${prUrl(route)}/snippet?${new URLSearchParams({ file, line: String(line) })}`),
   rewriteInPlainWords: (route: PrRoute) => requestJson<{ ok: boolean }>("POST", `${prUrl(route)}/plain-words`),
-  openInEditor: (route: PrRoute, file?: string) =>
-    requestJson<{ opened?: boolean; link?: string }>("POST", `${prUrl(route)}/open-in-editor${file ? `?${new URLSearchParams({ file })}` : ""}`),
+  openInEditor: (route: PrRoute, file?: string, line?: number) =>
+    requestJson<{ opened?: boolean; link?: string }>("POST", `${prUrl(route)}/open-in-editor${openQuery(file, line)}`),
   pictureNodes: (route: PrRoute) => requestJson<PictureNode[]>("POST", `${prUrl(route)}/picture-nodes`),
 };
 
