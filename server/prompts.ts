@@ -66,7 +66,8 @@ export function walkthroughPrompt(input: WalkthroughInput): string {
     `## Style rules\nRead these files. Turn misses into coaching questions with source "style-guide" or "readability". The repo's own guide wins on conflict.\n${input.ruleFiles.map((file) => `- ${file}`).join("\n")}`,
     `## What to produce
 - story: startHere first, for a reader who knows nothing about this repo: the problem, the fix, how a person would notice.
-  No file, function or folder names there. Then tldr, before/after as a person would see it, then what and why.
+  No file, function or folder names there, and no jargon: say what a technical term means instead of using it.
+  Then tldr, before/after as a person would see it, then what and why, in the same plain words.
   Domain nouns in the glossary.
 - picture: one small diagram of the parts this PR touches. Mark added and changed parts.
   For each box, name the file and line range of the function or block it stands for.
@@ -242,6 +243,7 @@ export function plainWordsPrompt(notes: ItemToRewrite[], questions: ItemToRewrit
     "Rewrite each note's title and one-liner so it says what happens to which named thing in this code.",
     "Rewrite each question, its answer (because) and its example so a newcomer understands them: say what the code does and why it matters,",
     "then ask them to check one thing in the code shown. Never ask \"Did you notice\". Explain every name.",
+    "No jargon: replace each technical term with what it means in everyday words.",
     "Keep the meaning. Use the code; read the checkout if you need more. Do not add claims the code does not show.",
     "Return every note and every question, with its id exactly as given.",
     ...notes.map((note) => describeItem("Note", note)),

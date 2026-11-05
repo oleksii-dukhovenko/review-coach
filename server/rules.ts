@@ -77,6 +77,7 @@ export function teachingRules(): string {
     extractSection(personalRules, "# Teaching me something"),
     extractSection(personalRules, "# Never state an inference as fact"),
     extractSection(globalRules, "# No mannered prose"),
+    extractSection(globalRules, "# Write so anyone can read it"),
   ].filter(Boolean).join("\n\n");
 }
 

@@ -104,10 +104,17 @@ const tourStop = z.object({
   questions: z.array(coachingQuestion),
 });
 
+// Plain words for the story a newcomer reads first.
+//   - Example jargon, from a real start-here card: "health check blips", "not in recovery", "NETIP".
+const PLAIN_WORDS = "Everyday words only: no jargon, setting or field names, flags, or database terms. "
+  + "Say what a technical term means instead of using it. "
+  + "A tool's name (e.g. HAProxy) may appear with a few words saying what it does. "
+  + "No file, function or folder names.";
+
 const startHere = z.object({
-  problem: z.string().describe("What goes wrong or is missing without this PR, and who feels it. One sentence, max 25 words. Everyday words, no file, function or folder names."),
-  fix: z.string().describe("What this PR changes to solve it. One sentence, max 25 words. Everyday words, no file, function or folder names."),
-  howYouNotice: z.string().describe("What a person would see or measure differently after it lands. One sentence, max 25 words. Say 'Nothing visible' and what stays the same if so."),
+  problem: z.string().describe(`What goes wrong or is missing without this PR, and who feels it. One sentence, max 25 words. ${PLAIN_WORDS}`),
+  fix: z.string().describe(`What this PR changes to solve it. One sentence, max 25 words. ${PLAIN_WORDS}`),
+  howYouNotice: z.string().describe(`What a person would see or measure differently after it lands. One sentence, max 25 words. Say 'Nothing visible' and what stays the same if so. ${PLAIN_WORDS}`),
 });
 
 const story = z.object({
@@ -116,11 +123,11 @@ const story = z.object({
     + "e.g. 'When a terminal boots up', 'During a sale, when a card is tapped', 'When a developer opens a PR'.",
   ),
   startHere: startHere.describe("The first thing the reader sees, before any code. Assume they know nothing about this repo."),
-  tldr: z.string().describe("The whole PR in one plain sentence, max 20 words"),
-  before: z.string().describe("What a person saw or what happened before this PR. Max 2 short sentences."),
-  after: z.string().describe("What a person sees or what happens after this PR. Max 2 short sentences."),
-  whatItDoes: z.string().describe("What the PR is trying to do, in plain words, 2-4 short sentences"),
-  whyNeeded: z.string().describe("The problem it solves and who feels it, max 2 sentences"),
+  tldr: z.string().describe(`The whole PR in one plain sentence, max 20 words. ${PLAIN_WORDS}`),
+  before: z.string().describe(`What a person saw or what happened before this PR. Max 2 short sentences. ${PLAIN_WORDS}`),
+  after: z.string().describe(`What a person sees or what happens after this PR. Max 2 short sentences. ${PLAIN_WORDS}`),
+  whatItDoes: z.string().describe(`What the PR is trying to do, 2-4 short sentences. ${PLAIN_WORDS}`),
+  whyNeeded: z.string().describe(`The problem it solves and who feels it, max 2 sentences. ${PLAIN_WORDS}`),
   glossary: z.array(glossaryEntry).describe("Domain nouns used below, defined first. Max 8."),
 });
 
