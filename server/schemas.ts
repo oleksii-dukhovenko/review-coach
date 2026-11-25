@@ -32,6 +32,11 @@ const flowStep = z.object({
   ),
 });
 
+const moreStory = z.object({
+  moment: z.string().describe("When this story starts, as a person would say it, max 12 words, e.g. 'When a manager turns the setting on'."),
+  flow: z.array(flowStep).describe("This story's run in order, entry point first, 3-6 steps. Same rules as flow."),
+});
+
 const hardIdea = z.object({
   conceptKey: z.string().describe("kebab-case id, e.g. go-defer, dart-import-prefix"),
   title: z.string().describe("Plain name, max 6 words"),
@@ -158,6 +163,10 @@ export const walkthroughSchema = z.object({
   picture: picture.describe("The big picture: the parts this PR touches and how they connect"),
   hardIdeas: z.array(hardIdea).describe("The 1-4 ideas in this PR hardest for the reader to grasp, explained simply. Skip ones listed as already known."),
   flow: z.array(flowStep).describe("Call chain in run order, entry point first. 3-6 steps."),
+  moreStories: z.array(moreStory).describe(
+    "Only when the PR does more than one separate thing a person would notice: one short story per other thing, max 3. "
+    + "flow tells the main one. Empty for most PRs.",
+  ),
   tour: z.array(tourStop).describe("Non-skim files, in the order the code runs"),
 });
 
@@ -167,6 +176,7 @@ export const walkthroughUpdateSchema = z.object({
   story: story.nullable().describe("A corrected story only if the old one is now wrong; otherwise null"),
   picture: picture.nullable().describe("A corrected picture only if the parts or links changed; otherwise null"),
   flow: z.array(flowStep).nullable().describe("A corrected flow only if the steps changed; otherwise null"),
+  moreStories: z.array(moreStory).nullable().describe("Corrected other stories only if they changed; otherwise null"),
   newHardIdeas: z.array(hardIdea).describe("Hard ideas the new code adds. Usually empty."),
 });
 
@@ -174,6 +184,7 @@ export type Walkthrough = z.infer<typeof walkthroughSchema>;
 export type WalkthroughUpdate = z.infer<typeof walkthroughUpdateSchema>;
 export type TourStop = z.infer<typeof tourStop>;
 export type HardIdea = z.infer<typeof hardIdea>;
+export type MoreStory = z.infer<typeof moreStory>;
 export type StartHere = z.infer<typeof startHere>;
 export type Proof = z.infer<typeof proof>;
 export type PictureNode = z.infer<typeof pictureNode>;

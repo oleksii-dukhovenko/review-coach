@@ -1,20 +1,14 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 
-import type { Anatomy, Scene, ScenePart, TrainView } from "../../../server/sceneSchema.ts";
-import { drawableScene, drawableTrainScene } from "../anatomy/frame.ts";
-import { StoryPicture } from "../anatomy/StoryPicture.tsx";
-import { TrainPicture } from "../anatomy/TrainPicture.tsx";
-import { api, type JobRecord, type PictureNode, type PrPageData, type PrRoute, type WalkthroughData } from "../api.ts";
+import type { WalkthroughData } from "../api.ts";
 import { Markdown } from "../components/basics.tsx";
 import { Icon } from "../components/Icon.tsx";
-import { OpenInNeovim } from "../components/OpenInNeovim.tsx";
-import type { ClickedNode } from "../components/Mermaid.tsx";
+import { StoryMap } from "../components/StoryMap.tsx";
 import { Working } from "../components/Working.tsx";
 import { focusQuietly, useKeys, type KeyHandler } from "../keys.ts";
 import { PrHeader, PrTabs, type PrTab } from "../pages/PrHeader.tsx";
-import { BeforeAfter, ChangesBanner, FlowSection, GlossaryTerm, RemovedCodeSection } from "../pages/WalkthroughSections.tsx";
-import { useCodeZoom, ZoomablePicture } from "./PictureZoom.tsx";
-import { attentionItems, startHereOf, type AttentionItem, type AttentionRisk, type EssayStep, type FlowStep } from "./model.ts";
+import { BeforeAfter, ChangesBanner, GlossaryTerm, RemovedCodeSection } from "../pages/WalkthroughSections.tsx";
+import { attentionItems, startHereOf, type AttentionItem, type AttentionRisk, type EssayStep } from "./model.ts";
 import type { EssayView, ReviewSession } from "./session.ts";
 import { isStepDone } from "./StepPage.tsx";
 
@@ -64,42 +58,6 @@ function StartHereCard({ story }: { story: Story }) {
         <StartHereLine label="How you'd notice" text={lines.howYouNotice} />
       </dl>
       <Glossary story={story} />
-    </section>
-  );
-}
-
-// - Older flows have no plain sentence.
-function storyLineOf(flowStep: FlowStep): string {
-  return flowStep.inPlainWords || `${flowStep.actor}: ${flowStep.label}. ${flowStep.explanation}`;
-}
-
-type FlowStepProps = { route: PrRoute; flowStep: FlowStep; onOpenLine: OpenLine };
-
-function FlowStepItem({ route, flowStep, onOpenLine }: FlowStepProps) {
-  return (
-    <li>
-      <span className="flow-step-story">{storyLineOf(flowStep)}</span>
-      <span className="flow-step-code">
-        <span className="mono">{flowStep.actor} · {flowStep.label}</span>
-        <button className="link-button small" onClick={() => onOpenLine(flowStep.file, flowStep.line, "RIGHT")}>See the code</button>
-        <OpenInNeovim route={route} file={flowStep.file} line={flowStep.line} className="link-button small" label="Open in Neovim" />
-      </span>
-    </li>
-  );
-}
-
-/** The run as a short story, from the moment it starts. */
-type PlainFlowProps = { route: PrRoute; moment: string | undefined; flow: FlowStep[]; onOpenLine: OpenLine };
-
-function PlainFlow({ route, moment, flow, onOpenLine }: PlainFlowProps) {
-  if (flow.length === 0) return null;
-  return (
-    <section className="lede-card">
-      <h2>How it runs</h2>
-      {moment ? <p className="flow-moment">{moment}:</p> : null}
-      <ol className="plain-flow">
-        {flow.map((flowStep, flowIndex) => <FlowStepItem key={flowIndex} route={route} flowStep={flowStep} onOpenLine={onOpenLine} />)}
-      </ol>
     </section>
   );
 }
@@ -208,8 +166,6 @@ function Background({ session, data }: { session: ReviewSession; data: Walkthrou
           <details className="more"><summary>The full story</summary><Markdown text={story.tldr} /><Markdown text={story.whatItDoes} /><Markdown text={story.whyNeeded} /></details>
         </section>
       ) : null}
-      <ZoomablePicture session={session} data={data} />
-      <FlowSection route={session.route} flow={data.walkthrough.flow} files={data.files} onOpenLine={session.openLine} />
       <RemovedCodeSection removed={data.removed} />
     </>
   );
@@ -226,95 +182,11 @@ function OverviewTabs({ steps, data, goTo, session }: { steps: EssayStep[]; data
   return <PrTabs tabs={tabs} />;
 }
 
-// - The saved picture stays up during a rebuild.
-function hasSavedBuild(job: JobRecord | null): job is JobRecord {
-  return Boolean(job?.data && job.builtAt);
-}
-
-/** The saved scene, without parts this build cannot draw. */
-function savedSceneOf(page: PrPageData): Scene | null {
-  const job = page.anatomy;
-  if (!hasSavedBuild(job)) return null;
-  const scene = (job.data as Anatomy).scene;
-  const drawable = scene ? drawableScene(scene) : null;
-  return drawable?.parts.length ? drawable : null;
-}
-
-/** The train view, without groups this build cannot draw. */
-function trainOf(page: PrPageData): TrainView | null {
-  const view = page.train;
-  if (!view?.scene) return null;
-  const scene = drawableTrainScene(view.scene);
-  return scene.groups.length ? { ...view, scene } : null;
-}
-
-function isDrawing(job: JobRecord | null): boolean {
-  return job?.status === "queued" || job?.status === "building";
-}
-
-/** A quiet line while the picture is drawn, or a retry when it failed. */
-function StoryStatus({ session, onReload }: { session: ReviewSession; onReload: () => void }) {
-  const job = session.page.anatomy;
-  const tryAgain = () => void api.prepareAnatomy(session.route).then(onReload);
-  if (isDrawing(job)) return <p className="small muted story-status"><Working size={13}>Drawing the picture...</Working></p>;
-  if (job?.status !== "failed") return null;
-  return (
-    <p className="small muted story-status">
-      <span>The picture could not be drawn.</span>
-      <button className="btn btn-ghost btn-small" onClick={tryAgain}>Try again</button>
-    </p>
-  );
-}
-
-function nodeOfPart(part: ScenePart): PictureNode {
-  return { id: part.id, file: part.file, startLine: part.startLine, endLine: part.endLine };
-}
-
-function isNewInStory(scene: Scene, partId: string): boolean {
-  return scene.steps.some((step) => step.looks.some((look) => look.part === partId && look.isNew));
-}
-
-function clickedPartOf(scene: Scene, part: ScenePart, element: Element): ClickedNode {
-  return { id: part.id, label: part.label, change: isNewInStory(scene, part.id) ? "changed" : "existing", element };
-}
-
-/** The playing story; clicking a part opens its code in the big picture's zoom panel. */
-function StoryCard({ session, data, scene }: { session: ReviewSession; data: WalkthroughData; scene: Scene }) {
-  const lookup = useMemo(() => ({ nodes: scene.parts.map(nodeOfPart), isLoading: false, error: null }), [scene]);
-  const zoom = useCodeZoom(session, data, lookup);
-  return (
-    <>
-      <div className="picture-stage story-stage">
-        <div className="picture-camera" ref={zoom.camera}>
-          <StoryPicture scene={scene} onOpenPart={(part, element) => zoom.open(clickedPartOf(scene, part, element))} />
-        </div>
-      </div>
-      {zoom.panel}
-    </>
-  );
-}
-
-function AnatomyPictures({ session, data, onReload }: { session: ReviewSession; data: WalkthroughData; onReload: () => void }) {
-  const train = trainOf(session.page);
-  const scene = savedSceneOf(session.page);
-  return (
-    <>
-      {train ? <TrainPicture view={train} /> : null}
-      {scene ? <StoryCard session={session} data={data} scene={scene} /> : <StoryStatus session={session} onReload={onReload} />}
-    </>
-  );
-}
-
 const READING_PLAN_ID = "reading-plan";
 
 function focusAndShow(element: Element | null): void {
   if (!focusQuietly(element)) return;
   element?.scrollIntoView({ behavior: "smooth", block: "center" });
-}
-
-// - The first big-picture box, else the first story part.
-function firstPictureTarget(): Element | null {
-  return document.querySelector("#picture g.node[tabindex]") ?? document.querySelector(".story-stage .anatomy-part[data-clickable]");
 }
 
 // - Moves focus; leaves the route in the hash alone.
@@ -330,30 +202,17 @@ function openStepKey(steps: EssayStep[], goTo: (view: EssayView) => void, stepNu
   return { run: () => goTo({ kind: "step", index: stepNumber - 1 }), when: () => stepNumber <= steps.length };
 }
 
-const PICTURE_TRIES = 20;
-const PICTURE_TRY_MS = 100;
+type OverviewKeyParts = { steps: EssayStep[]; session: ReviewSession; goTo: (view: EssayView) => void };
 
-/** Focuses the picture once the fold has drawn it. */
-function focusPictureWhenDrawn(triesLeft = PICTURE_TRIES): void {
-  const target = firstPictureTarget();
-  if (target) focusAndShow(target);
-  else if (triesLeft > 0) window.setTimeout(() => focusPictureWhenDrawn(triesLeft - 1), PICTURE_TRY_MS);
-}
-
-type OverviewKeyParts = { steps: EssayStep[]; session: ReviewSession; goTo: (view: EssayView) => void; showMore: () => void };
-
-/** n for the plan's main button, 1 to 9 for a step, b for the big picture. */
-function useOverviewKeys({ steps, session, goTo, showMore }: OverviewKeyParts): void {
+/** n for the plan's main button, 1 to 9 for a step, b for how it runs. */
+function useOverviewKeys({ steps, session, goTo }: OverviewKeyParts): void {
   const openStep = (stepNumber: number) => openStepKey(steps, goTo, stepNumber);
   useKeys("overview", {
     mainAction: () => nextAction(steps, session, goTo).go(),
     step1: openStep(1), step2: openStep(2), step3: openStep(3),
     step4: openStep(4), step5: openStep(5), step6: openStep(6),
     step7: openStep(7), step8: openStep(8), step9: openStep(9),
-    focusPicture: () => {
-      showMore();
-      focusPictureWhenDrawn();
-    },
+    focusStoryMap: () => focusAndShow(document.querySelector("#how-it-runs button")),
   });
 }
 
@@ -379,7 +238,7 @@ function StartReadingButton({ steps, session, goTo }: { steps: EssayStep[]; sess
 /** Front page: start here, how it runs, the rest folded. */
 export function LedePage({ session, data, steps, goTo, actions, banners, extra, onReload }: LedeProps) {
   const [isMoreOpen, setMoreOpen] = useState(false);
-  useOverviewKeys({ steps, session, goTo, showMore: () => setMoreOpen(true) });
+  useOverviewKeys({ steps, session, goTo });
   return (
     <div className="lede">
       <PrHeader pr={session.page.pr} actions={actions} tabs={<OverviewTabs steps={steps} data={data} goTo={goTo} session={session} />} />
@@ -389,8 +248,7 @@ export function LedePage({ session, data, steps, goTo, actions, banners, extra, 
         <SkipToReadingPlan />
         <div className="lede-main">
           <StartHereCard story={data.walkthrough.story} />
-          <AnatomyPictures session={session} data={data} onReload={onReload} />
-          <PlainFlow route={session.route} moment={data.walkthrough.story.moment} flow={data.walkthrough.flow} onOpenLine={session.openLine} />
+          <StoryMap route={session.route} walkthrough={data.walkthrough} files={data.files} onOpenLine={session.openLine} />
           <StartReadingButton steps={steps} session={session} goTo={goTo} />
           {extra}
           <MoreAboutThisPr isOpen={isMoreOpen} onToggle={() => setMoreOpen(!isMoreOpen)}>

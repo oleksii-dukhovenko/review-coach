@@ -7,6 +7,7 @@ const PHOSPHOR = {
   arrowRight: "arrow-right",
   arrowLeft: "arrow-left",
   arrowUp: "arrow-up",
+  arrowDown: "arrow-down",
   arrowUpRight: "arrow-up-right",
   file: "file",
   check: "check",

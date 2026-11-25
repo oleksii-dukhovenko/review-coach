@@ -116,7 +116,7 @@ function walkthrough(tldr: string): Walkthrough {
   return {
     story: { moment: "", startHere: { problem: "", fix: "", howYouNotice: "" }, tldr, before: "", after: "", whatItDoes: "", whyNeeded: "", glossary: [] },
     picture: { caption: "caption", diagram: "flowchart LR", nodes: [] },
-    hardIdeas: [], flow: [], tour: [],
+    hardIdeas: [], flow: [], moreStories: [], tour: [],
   };
 }
 

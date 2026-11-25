@@ -56,7 +56,7 @@ function stopFor(file: string, questionIds: string[], line: number): TourStop {
 function previousWith(file: DiffFile, stop: TourStop): MergeableData {
   const walkthrough = {
     story: { moment: "", startHere: { problem: "", fix: "", howYouNotice: "" }, tldr: "t", before: "", after: "", whatItDoes: "w", whyNeeded: "n", glossary: [] },
-    picture: { caption: "", diagram: "", nodes: [] }, hardIdeas: [], flow: [], tour: [stop],
+    picture: { caption: "", diagram: "", nodes: [] }, hardIdeas: [], flow: [], moreStories: [], tour: [stop],
   } satisfies Walkthrough;
   return { walkthrough, files: [file], removed: [] };
 }
@@ -107,7 +107,7 @@ describe("mergeUpdate", () => {
   it("uses Claude's stop for a redone file and keeps its old place in the tour", () => {
     const previous = previousWith(ORDER_V1, stopFor("order.go", ["q1"], 11));
     const plan = planUpdate(previous, [ORDER_REWRITTEN]);
-    const update = { sinceLastTime: "Tax is now rounded.", stops: [stopFor("order.go", ["q1", "u1-1"], 11)], story: null, picture: null, flow: null, newHardIdeas: [] };
+    const update = { sinceLastTime: "Tax is now rounded.", stops: [stopFor("order.go", ["q1", "u1-1"], 11)], story: null, picture: null, flow: null, moreStories: null, newHardIdeas: [] };
     const merged = mergeUpdate({
       previous, plan, update, newFiles: [ORDER_REWRITTEN], removed: [],
       change: { fromSha: "aaa", toSha: "bbb", at: "2026-10-06T00:00:00Z" }, idPrefix: "u1-",

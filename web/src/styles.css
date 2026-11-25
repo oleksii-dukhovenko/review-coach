@@ -909,11 +909,52 @@ div.step-code { padding: 10px; }
 .start-here-line dt { font-size: 13px; font-weight: 500; color: var(--text-muted); }
 .start-here-line dd { margin: 0; font-size: 16px; line-height: 1.55; text-wrap: pretty; }
 .start-here .glossary-row { margin-top: 14px; }
-.plain-flow { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
-.plain-flow li { line-height: 1.5; }
 .flow-moment { margin: 0 0 10px; font-weight: 500; }
-.flow-step-story { display: block; text-wrap: pretty; }
-.flow-step-code { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 12.5px; color: var(--text-muted); }
+
+/* How it runs, drawn: one lane colour per part of the system. */
+.lane-0 { --lane: var(--color-accent-600); --lane-soft: var(--color-accent-100); --lane-text: var(--color-accent-700); }
+.lane-1 { --lane: var(--color-accent-2-600); --lane-soft: var(--color-accent-2-100); --lane-text: var(--color-accent-2-700); }
+.lane-2 { --lane: var(--color-green-600); --lane-soft: var(--color-green-100); --lane-text: var(--color-green-700); }
+.lane-3 { --lane: var(--color-amber-600); --lane-soft: var(--color-amber-100); --lane-text: var(--color-amber-700); }
+.lane-4 { --lane: var(--color-neutral-600); --lane-soft: var(--color-neutral-100); --lane-text: var(--color-neutral-700); }
+.story-picker { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 16px; }
+.story-pick {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13.5px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--color-card); color: var(--text);
+}
+.story-pick:hover { border-color: var(--color-accent-500); }
+.story-pick:focus-visible { outline: 2px solid var(--color-accent-600); outline-offset: 2px; }
+.story-pick.is-picked { border-color: var(--color-accent-700); background: var(--color-accent-100); color: var(--color-accent-800); font-weight: 500; }
+.story-pick-number {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--color-neutral-200); color: var(--text); font-size: 12px; font-weight: 600;
+}
+.story-pick.is-picked .story-pick-number { background: var(--color-accent-700); color: var(--color-on-accent); }
+.story-cast { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 14px; }
+.story-cast-name { padding: 1px 10px; border: 1px solid var(--lane); border-radius: 999px; background: var(--lane-soft); color: var(--lane-text); font-weight: 500; }
+.story-run { list-style: none; margin: 0; padding: 0; }
+.story-row { display: flex; gap: 12px; }
+.story-rail { position: relative; flex: none; }
+.rail-lane { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--lane); opacity: 0.2; }
+.rail-bend { position: absolute; top: 0; left: 0; overflow: visible; }
+.rail-bend path { fill: none; stroke: var(--text-muted); stroke-width: 2; }
+.rail-thread { position: absolute; bottom: 0; width: 2px; margin-left: -1px; background: var(--text-muted); }
+.rail-dot {
+  position: absolute; z-index: 1; width: 22px; height: 22px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: var(--lane); color: var(--color-card); font-size: 12px; font-weight: 600; line-height: 22px; text-align: center;
+}
+.rail-dot.change-changed { box-shadow: 0 0 0 3px var(--color-card), 0 0 0 5px var(--added); }
+.story-step { flex: 1; min-width: 0; padding-bottom: 12px; }
+.story-row:last-child .story-step { padding-bottom: 0; }
+.story-card {
+  padding: 10px 14px;
+  border: 1px solid var(--border); border-left: 4px solid var(--lane); border-radius: var(--radius-md); background: var(--color-card);
+}
+.story-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.story-actor { font-size: 13px; font-weight: 600; color: var(--lane-text); }
+.story-sentence { margin: 4px 0; line-height: 1.55; text-wrap: pretty; }
+.story-hand-off { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 0 0 14px; }
+.story-card-code { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .lede-start { align-self: flex-start; min-height: 40px; }
 .lede-more { display: flex; flex-direction: column; gap: 16px; }
 .lede-more-toggle { align-self: flex-start; }

@@ -180,7 +180,7 @@ export const KEYMAP = {
       { id: "step7", combos: ["7"], label: "Open step 7" },
       { id: "step8", combos: ["8"], label: "Open step 8" },
       { id: "step9", combos: ["9"], label: "Open step 9" },
-      { id: "focusPicture", combos: ["b"], label: "Go to the big picture" },
+      { id: "focusStoryMap", combos: ["b"], label: "Go to How it runs" },
     ],
   },
   step: {

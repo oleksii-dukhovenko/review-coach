@@ -77,6 +77,8 @@ export function walkthroughPrompt(input: WalkthroughInput): string {
   Each step's inPlainWords carries the story on in plain words, e.g. "When a terminal boots up, the hardware service
   (the program that talks to the card reader) first reads which terminal it is. Then ...". A newcomer must follow it without the code. Each step names its actor (the part of the system
   doing it) and what it hands to the next step. Same actor name every time that part acts. Point file:line at the code that does it.
+- moreStories: a picture of one long run gets crowded. When the PR does several separate things a person would notice,
+  flow tells the main one and each other thing gets its own short story here, with its own moment. Max 3. Empty for most PRs.
 - tour: every non-skim file, in the order the code runs. Each stop gets:
   - notes on syntax, patterns, or design choices the reader may not know, anchored to a line. oneLiner first; keep the explanation short;
     the title and oneLiner must make sense to someone who skims them beside the code: say what happens to which named thing, no labels or riddles;
@@ -104,7 +106,8 @@ type UpdateInput = {
 
 function describeOldWalkthrough(walkthrough: Walkthrough): string {
   const flow = walkthrough.flow.map((step, stepIndex) => `${stepIndex + 1}. ${step.label} (${step.file}:${step.line})`).join("\n");
-  return [`Story: ${walkthrough.story.tldr || walkthrough.story.whatItDoes}`, `Flow:\n${flow}`].join("\n");
+  const otherStories = (walkthrough.moreStories ?? []).map((story) => `Other story: ${story.moment} (${story.flow.length} steps)`);
+  return [`Story: ${walkthrough.story.tldr || walkthrough.story.whatItDoes}`, `Flow:\n${flow}`, ...otherStories].join("\n");
 }
 
 function describeInterdiff(interdiff: string): string {

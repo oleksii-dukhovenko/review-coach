@@ -44,6 +44,7 @@ const data: WalkthroughData = {
     picture: { caption: "", diagram: "", nodes: [] },
     hardIdeas: [{ conceptKey: "k", title: "Rates are floats", oneLiner: "Money as float rounds wrong.", analogy: "", diagram: "", jsExample: "", term: "", file: "order.go", line: 12 }],
     flow: [],
+    moreStories: [],
     tour: [{ file: "order.go", whyItMatters: "Adds tax.", notes: [note], questions: [question] }],
   },
   files: [ORDER, LOCK],

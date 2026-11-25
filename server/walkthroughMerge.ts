@@ -1,5 +1,5 @@
 import { hasSameChanges, moveAnchored } from "./anchors.ts";
-import type { HardIdea, TourStop, Walkthrough, WalkthroughUpdate } from "./schemas.ts";
+import type { HardIdea, MoreStory, TourStop, Walkthrough, WalkthroughUpdate } from "./schemas.ts";
 import type { DiffFile, RemovedSymbol } from "./types.ts";
 
 type FlowStep = Walkthrough["flow"][number];
@@ -102,6 +102,12 @@ function moveFlowStep(step: FlowStep, oldFiles: Map<string, DiffFile>, newFiles:
   return moved ? { ...step, line: moved.line } : step;
 }
 
+// - Walkthroughs built before other stories existed have none.
+function movedMoreStories(stories: MoreStory[] | undefined, oldFiles: Map<string, DiffFile>, newFiles: Map<string, DiffFile>): MoreStory[] {
+  const moveStory = (story: MoreStory) => ({ ...story, flow: story.flow.map((step) => moveFlowStep(step, oldFiles, newFiles)) });
+  return (stories ?? []).map(moveStory);
+}
+
 function mergedHardIdeas(previous: HardIdea[] | undefined, added: HardIdea[]): HardIdea[] {
   const known = new Set((previous ?? []).map((idea) => idea.conceptKey));
   return [...(previous ?? []), ...added.filter((idea) => !known.has(idea.conceptKey))];
@@ -139,6 +145,7 @@ export function mergeUpdate(input: MergeInput): MergeableData {
     picture: update?.picture ?? old.picture,
     hardIdeas: mergedHardIdeas(old.hardIdeas, update?.newHardIdeas ?? []),
     flow: update?.flow ?? old.flow.map((step) => moveFlowStep(step, oldFiles, newFiles)),
+    moreStories: update?.moreStories ?? movedMoreStories(old.moreStories, oldFiles, newFiles),
     tour: orderStops(old.tour, stopsByFile),
   };
   const summary = update?.sinceLastTime ?? "The new commits only moved lines or changed files you skim.";
