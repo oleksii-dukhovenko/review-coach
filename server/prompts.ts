@@ -62,6 +62,9 @@ export function walkthroughPrompt(input: WalkthroughInput): string {
     `## Deleted functions (checked with git, not AI)\n${describeRemovedCode(input.removed)}`,
     `## Style rules\nRead these files. Turn misses into coaching questions with source "style-guide" or "readability". The repo's own guide wins on conflict.\n${input.ruleFiles.map((file) => `- ${file}`).join("\n")}`,
     `## What to produce
+- shouldExist: should this PR exist at all? Find out before you answer. Look for code that already does this,
+  read the linked ticket if the description names one, and ask whether the problem is real and who feels it.
+  Say "probably-not" or "unclear" when that is the honest answer.
 - story: startHere first, for a reader who knows nothing about this repo: the problem, the fix, how a person would notice.
   No file, function or folder names there, and no jargon: say what a technical term means instead of using it.
   Then tldr, before/after as a person would see it, then what and why, in the same plain words.
@@ -71,7 +74,7 @@ export function walkthroughPrompt(input: WalkthroughInput): string {
 - flow: the run as a story, entry point first, 3-6 steps. story.moment says when it starts in the real world.
   Each step's inPlainWords carries the story on in plain words, e.g. "When a terminal boots up, the hardware service
   (the program that talks to the card reader) first reads which terminal it is. Then ...". A newcomer must follow it without the code. Each step names its actor (the part of the system
-  doing it) and what it hands to the next step. Same actor name every time that part acts. Point file:line at the code that does it.
+  doing it) and what it hands to the next step. sendsExplained tells a newcomer what that thing is and where it comes from. Same actor name every time that part acts. Point file:line at the code that does it.
 - moreStories: one long run is hard to follow. When the PR does several separate things a person would notice,
   flow tells the main one and each other thing gets its own short story here, with its own moment. Max 3. Empty for most PRs.
 - tour: every non-skim file, in the order the code runs. Each stop gets:

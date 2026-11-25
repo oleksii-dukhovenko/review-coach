@@ -19,7 +19,12 @@ const flowStep = z.object({
   file: z.string(),
   line: z.number().int(),
   explanation: z.string().describe("Max 15 plain words: what happens here and why, readable without the code"),
-  sends: z.string().describe("What this step hands to the next step, max 5 words, e.g. 'job ID', '200 header'. Empty if it hands nothing on, and for the last step."),
+  sends: z.string().describe("What this step hands to the next step, max 5 plain words, e.g. 'the order number'. No code names. Empty if it hands nothing on, and for the last step."),
+  sendsExplained: z.string().describe(
+    "For someone brand new to this codebase and this PR: what the thing in sends is, in everyday words, and where it comes from "
+    + "(who or what makes it, and from what). One or two short sentences, max 35 words. "
+    + "If a code name must appear, say what it means right next to it. Empty when sends is empty.",
+  ),
   inPlainWords: z.string().describe(
     "This step as one sentence of a story told to someone who has never seen the code, max 30 words. "
     + "Carry on from the step before ('Next', 'That', 'Then'). Say what is happening in the real world and why. "
@@ -139,8 +144,18 @@ export const plainWordsSchema = z.object({
   })),
 });
 
+const shouldExist = z.object({
+  verdict: z.enum(["yes", "probably", "unclear", "probably-not"]).describe("Your honest call on whether this change should exist at all"),
+  answer: z.string().describe(`The answer in one plain sentence, max 25 words. ${PLAIN_WORDS}`),
+  reasons: z.array(z.string()).describe(
+    `2-4 short plain sentences, max 25 words each, covering what you checked: the real problem and who feels it, `
+    + `what happens if it is never merged, and whether existing code or a simpler change already covers it. ${PLAIN_WORDS}`,
+  ),
+});
+
 export const walkthroughSchema = z.object({
   story,
+  shouldExist: shouldExist.describe("Should this PR exist at all, and why. Check the code before you answer; never assume."),
   hardIdeas: z.array(hardIdea).describe("The 1-4 ideas in this PR hardest for the reader to grasp, explained simply. Skip ones listed as already known."),
   flow: z.array(flowStep).describe("Call chain in run order, entry point first. 3-6 steps."),
   moreStories: z.array(moreStory).describe(
@@ -154,6 +169,7 @@ export const walkthroughUpdateSchema = z.object({
   sinceLastTime: z.string().describe("What the new commits changed, in max 2 short plain sentences"),
   stops: z.array(tourStop).describe("Exactly one stop per file under 'Files to redo', in the order the code runs"),
   story: story.nullable().describe("A corrected story only if the old one is now wrong; otherwise null"),
+  shouldExist: shouldExist.nullable().describe("A corrected answer only if the new commits change it; otherwise null"),
   flow: z.array(flowStep).nullable().describe("A corrected flow only if the steps changed; otherwise null"),
   moreStories: z.array(moreStory).nullable().describe("Corrected other stories only if they changed; otherwise null"),
   newHardIdeas: z.array(hardIdea).describe("Hard ideas the new code adds. Usually empty."),
@@ -164,6 +180,7 @@ export type WalkthroughUpdate = z.infer<typeof walkthroughUpdateSchema>;
 export type TourStop = z.infer<typeof tourStop>;
 export type HardIdea = z.infer<typeof hardIdea>;
 export type MoreStory = z.infer<typeof moreStory>;
+export type ShouldExist = z.infer<typeof shouldExist>;
 export type StartHere = z.infer<typeof startHere>;
 export type Proof = z.infer<typeof proof>;
 

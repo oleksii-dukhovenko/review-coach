@@ -44,6 +44,7 @@ const data: WalkthroughData = {
     hardIdeas: [{ conceptKey: "k", title: "Rates are floats", oneLiner: "Money as float rounds wrong.", analogy: "", jsExample: "", term: "", file: "order.go", line: 12 }],
     flow: [],
     moreStories: [],
+    shouldExist: { verdict: "yes", answer: "", reasons: [] },
     tour: [{ file: "order.go", whyItMatters: "Adds tax.", notes: [note], questions: [question] }],
   },
   files: [ORDER, LOCK],
@@ -140,7 +141,7 @@ describe("startHereOf", () => {
 });
 
 describe("whereItFits", () => {
-  const flowStep = { actor: "Checkout", label: "Adds tax.", layer: "logic" as const, file: "order.go", line: 12, explanation: "", sends: "", inPlainWords: "" };
+  const flowStep = { actor: "Checkout", label: "Adds tax.", layer: "logic" as const, file: "order.go", line: 12, explanation: "", sends: "", sendsExplained: "", inPlainWords: "" };
   const withFlow: WalkthroughData = { ...data, walkthrough: { ...data.walkthrough, flow: [flowStep, { ...flowStep, file: "pay.go" }] } };
 
   it("names the flow step this step covers", () => {

@@ -62,6 +62,29 @@ function StartHereCard({ story }: { story: Story }) {
   );
 }
 
+type ShouldExist = WalkthroughData["walkthrough"]["shouldExist"];
+
+const VERDICT_LABEL: Record<ShouldExist["verdict"], string> = {
+  yes: "Yes", probably: "Probably", unclear: "Unclear", "probably-not": "Probably not",
+};
+
+/**
+ * Should this PR exist at all, and why.
+ * - Older walkthroughs have no answer.
+ */
+function ShouldExistCard({ shouldExist }: { shouldExist: ShouldExist | undefined }) {
+  if (!shouldExist?.answer) return null;
+  return (
+    <section className="lede-card should-exist">
+      <h2>Should this even exist?</h2>
+      <p className="should-exist-answer">
+        <span className={`verdict verdict-${shouldExist.verdict}`}>{VERDICT_LABEL[shouldExist.verdict]}</span> {shouldExist.answer}
+      </p>
+      {shouldExist.reasons.length > 0 ? <ul className="should-exist-reasons">{shouldExist.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+    </section>
+  );
+}
+
 const RISK_LABEL: Record<AttentionRisk, string> = { problem: "Problem", hard: "Look closely", low: "Low risk" };
 
 function AttentionList({ items, goTo }: { items: AttentionItem[]; goTo: (view: EssayView) => void }) {
@@ -248,6 +271,7 @@ export function LedePage({ session, data, steps, goTo, actions, banners, extra, 
         <SkipToReadingPlan />
         <div className="lede-main">
           <StartHereCard story={data.walkthrough.story} />
+          <ShouldExistCard shouldExist={data.walkthrough.shouldExist} />
           <StoryMap route={session.route} walkthrough={data.walkthrough} files={data.files} onOpenLine={session.openLine} />
           <StartReadingButton steps={steps} session={session} goTo={goTo} />
           {extra}

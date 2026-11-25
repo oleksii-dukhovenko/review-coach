@@ -836,8 +836,36 @@ details.more[open] > summary { margin-bottom: 6px; }
   background: var(--color-neutral-200); color: var(--text); font-size: 12px; font-weight: 600;
 }
 .story-pick.is-picked .story-pick-number { background: var(--color-accent-700); color: var(--color-on-accent); }
-.story-cast { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 14px; }
-.story-cast-name { padding: 1px 10px; border: 1px solid var(--lane); border-radius: 999px; background: var(--lane-soft); color: var(--lane-text); font-weight: 500; }
+.parts-diagram { display: flex; justify-content: center; margin: 4px 0 6px; }
+.parts-diagram svg { display: block; width: 100%; height: auto; overflow: visible; }
+.parts-box { cursor: pointer; outline: none; }
+.parts-box rect { fill: var(--color-card); stroke: var(--lane); stroke-width: 2; }
+.parts-box.is-changed rect { fill: var(--color-amber-200); stroke-width: 3; }
+.parts-box:hover rect, .parts-box:focus-visible rect { stroke-width: 4; }
+.parts-box-name { fill: var(--lane-text); font-size: 14px; font-weight: 600; }
+.parts-box-steps { fill: var(--text-muted); font-size: 11.5px; }
+.parts-arrow { cursor: pointer; outline: none; }
+.parts-arrow path { fill: none; stroke: var(--text-muted); stroke-width: 2; }
+.parts-arrow marker path, .parts-diagram marker path { fill: var(--text-muted); stroke: none; }
+.parts-arrow circle { fill: var(--text); }
+.parts-arrow text { fill: var(--color-card); font-size: 12px; font-weight: 700; }
+.parts-arrow:hover circle, .parts-arrow:focus-visible circle { fill: var(--color-accent-700); }
+.parts-key { margin: 0 0 12px; text-align: center; }
+.hand-off-list h3, .story-steps-heading { font-size: 14px; margin: 0 0 8px; }
+.hand-off-list ul { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.hand-off-words { display: flex; gap: 8px; align-items: baseline; line-height: 1.5; }
+.hand-off-route { margin-left: 30px; }
+.hand-off-letter {
+  flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--text); color: var(--color-card); font-size: 12px; font-weight: 700;
+}
+.story-hand-off:focus, .story-card:focus { outline: 2px solid var(--color-accent-600); outline-offset: 2px; border-radius: var(--radius-md); }
+.should-exist-answer { margin: 0; font-size: 16px; line-height: 1.55; }
+.should-exist-reasons { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
+.verdict { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; margin-right: 6px; vertical-align: 1px; }
+.verdict-yes, .verdict-probably { background: var(--color-green-100); color: var(--color-green-700); border: 1px solid var(--color-green-600); }
+.verdict-unclear { background: var(--color-amber-100); color: var(--color-amber-700); border: 1px solid var(--color-amber-600); }
+.verdict-probably-not { background: var(--color-red-100); color: var(--color-red-700); border: 1px solid var(--color-red-600); }
 .story-run { list-style: none; margin: 0; padding: 0; }
 .story-row { display: flex; gap: 12px; }
 .story-rail { position: relative; flex: none; }
@@ -859,7 +887,7 @@ details.more[open] > summary { margin-bottom: 6px; }
 .story-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .story-actor { font-size: 13px; font-weight: 600; color: var(--lane-text); }
 .story-sentence { margin: 4px 0; line-height: 1.55; text-wrap: pretty; }
-.story-hand-off { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 0 0 14px; }
+.story-hand-off { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 8px 0 0 14px; line-height: 1.5; }
 .story-card-code { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .lede-start { align-self: flex-start; min-height: 40px; }
 .lede-more { display: flex; flex-direction: column; gap: 16px; }
