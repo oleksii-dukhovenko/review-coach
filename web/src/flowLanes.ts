@@ -37,8 +37,3 @@ export function handOffOf(step: FlowStep): string {
   const sends = (step.sends ?? "").trim();
   return EMPTY_HAND_OFFS.has(sends.toLowerCase()) ? "" : sends;
 }
-
-export function changedLinesIn(files: DiffFile[], filePath: string): Set<number> {
-  const file = files.find((candidate) => candidate.path === filePath);
-  return file ? addedLinesOf(file) : new Set();
-}

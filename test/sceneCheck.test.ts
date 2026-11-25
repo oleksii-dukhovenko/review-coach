@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  anchorsOf, canReuseAnatomy, checkedScene, checkedTrainScene, hasTrainSceneFor, movedAnatomy, storyFingerprint, trainFingerprint, type AnatomyData,
-} from "../server/sceneCheck.ts";
+import { checkedScene, checkedTrainScene } from "../server/sceneCheck.ts";
 import type { PartLook, Scene, ScenePart, StoryStep, Train, TrainScene } from "../server/sceneSchema.ts";
-import type { Walkthrough } from "../server/schemas.ts";
 
 const FILE_LINES: Record<string, number> = { "src/terminal.sh": 100, "src/checker.sh": 30 };
 
@@ -112,97 +109,12 @@ describe("checkedScene", () => {
   });
 });
 
-function walkthrough(tldr: string): Walkthrough {
-  return {
-    story: { moment: "", startHere: { problem: "", fix: "", howYouNotice: "" }, tldr, before: "", after: "", whatItDoes: "", whyNeeded: "", glossary: [] },
-    picture: { caption: "caption", diagram: "flowchart LR", nodes: [] },
-    hardIdeas: [], flow: [], moreStories: [], tour: [],
-  };
-}
-
-describe("canReuseAnatomy", () => {
-  const story = walkthrough("The checker picks the colour");
-  const saved = { scene: null, basedOn: storyFingerprint(story) };
-
-  it("reuses the picture when the story and big picture did not change", () => {
-    expect(canReuseAnatomy(saved, story, false)).toBe(true);
-  });
-
-  it("reuses the picture when only the big picture's code links were added", () => {
-    const withNodes = { ...story, picture: { ...story.picture, nodes: [{ id: "A", file: "src/a.ts", startLine: 1, endLine: 2 }] } };
-    expect(canReuseAnatomy(saved, withNodes, false)).toBe(true);
-  });
-
-  it("asks again when the story changed", () => {
-    expect(canReuseAnatomy(saved, walkthrough("Something else happens"), false)).toBe(false);
-  });
-
-  it("asks again when someone asked to rebuild the picture", () => {
-    expect(canReuseAnatomy(saved, story, true)).toBe(false);
-  });
-
-  it("asks when there is no picture yet", () => {
-    expect(canReuseAnatomy(undefined, story, false)).toBe(false);
-  });
-});
-
-describe("movedAnatomy", () => {
-  const terminalLines = Array.from({ length: 100 }, (_unused, index) => `terminal line ${index + 1}`);
-  const checkerLines = Array.from({ length: 30 }, (_unused, index) => `checker line ${index + 1}`);
-  const linesOn = (files: Record<string, string[]>) => (file: string) => files[file] ?? [];
-  const oldCode = linesOn({ "src/terminal.sh": terminalLines, "src/checker.sh": checkerLines });
-  const saved: AnatomyData = { scene: scene({}), basedOn: "story", anchors: anchorsOf(scene({}), oldCode) };
-
-  it("still opens the same code after 20 lines are added above a part", () => {
-    const shifted = [...Array.from({ length: 20 }, () => "added line"), ...terminalLines];
-    const moved = movedAnatomy(saved, linesOn({ "src/terminal.sh": shifted, "src/checker.sh": checkerLines }));
-    const [terminal, checker] = moved.scene!.parts;
-    expect([terminal.startLine, terminal.endLine]).toEqual([30, 40]);
-    expect([checker.startLine, checker.endLine]).toEqual([5, 9]);
-  });
-
-  it("stops linking a part to code whose file was deleted", () => {
-    const moved = movedAnatomy(saved, linesOn({ "src/checker.sh": checkerLines }));
-    expect(moved.scene!.parts[0].file).toBe("");
-  });
-});
-
 function train(titles: Record<number, string>): Train {
   const members = Object.entries(titles).map(([number, title]) => ({
     number: Number(number), title, state: "open" as const, baseRef: "develop", headRef: `branch-${number}`, url: "",
   }));
   return { key: "acme/shop:branch-1", owner: "acme", repo: "shop", members };
 }
-
-describe("trainFingerprint", () => {
-  const base = train({ 1: "Add the store", 2: "Read from the store" });
-
-  it("stays the same for the same members", () => {
-    expect(trainFingerprint(base)).toBe(trainFingerprint(train({ 1: "Add the store", 2: "Read from the store" })));
-  });
-
-  it("changes when a PR joins the train", () => {
-    expect(trainFingerprint(base)).not.toBe(trainFingerprint(train({ 1: "Add the store", 2: "Read from the store", 3: "Show it" })));
-  });
-
-  it("changes when a PR is renamed", () => {
-    expect(trainFingerprint(base)).not.toBe(trainFingerprint(train({ 1: "Add the store", 2: "Read the store" })));
-  });
-});
-
-describe("hasTrainSceneFor", () => {
-  it("is true for a saved scene made for the same members", () => {
-    expect(hasTrainSceneFor({ builtFor: "abc", data: { scene: null } }, "abc")).toBe(true);
-  });
-
-  it("is false for a scene made for other members", () => {
-    expect(hasTrainSceneFor({ builtFor: "old", data: { scene: null } }, "abc")).toBe(false);
-  });
-
-  it("is false when nothing was saved yet", () => {
-    expect(hasTrainSceneFor(undefined, "abc")).toBe(false);
-  });
-});
 
 function trainScene(groups: { id: string; column: number; row: number; prs: number[] }[]): TrainScene {
   return {

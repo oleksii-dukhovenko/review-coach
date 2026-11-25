@@ -35,8 +35,7 @@ function chatOf(answer: QuestionAnswer): ExplainChatState | undefined {
 // - Open questions: those still showing an Answer button.
 
 function isOnPage(button: HTMLElement): boolean {
-  const isShown = button.getClientRects().length > 0;
-  return isShown && button.closest(".zoom-panel") === null;
+  return button.getClientRects().length > 0;
 }
 
 function openQuestionButtons(): HTMLElement[] {

@@ -26,9 +26,8 @@ That's it. It opens http://127.0.0.1:4477 when it's ready.
 ## What you get
 
 - **An inbox** of PRs waiting on your review, plus your own drafts and PRs with comments waiting on you.
-- **A picture that plays the PR**: a small drawing of a machine shows what happened before, what the PR adds, and what happens after. Stacked PRs also get one picture of the whole train.
+- **How it runs, drawn**: each step of the change as a card, in order, colored by the part of the system doing it. Every step opens in Neovim at its line. A PR that does several separate things gets a short story for each.
 - **A front page per PR**: what it does in one line, where to spend your attention, and how long each step takes.
-- **A big picture you can zoom into**: click a box in the diagram to see the code behind it.
 - **Steps that read like an article**: plain text, code figures, and notes in the margin next to their line.
 - **Side-by-side diffs** everywhere: old code on the left, new on the right.
 - **Click any line** to add a review comment or ask Claude about it. Drag across several lines for a range.
@@ -40,9 +39,9 @@ That's it. It opens http://127.0.0.1:4477 when it's ready.
 - **Open in Neovim**: one click opens the PR's diff in your Neovim (diffview.nvim if you have it). On Linux the install command sets this up.
 - **You decide what uses Claude**: "Prepare on its own" in the inbox is set to Nothing by default, so nothing is prepared until you click Prepare.
 
-| Zoom into the big picture | Steps with side-by-side code |
+| How it runs, drawn | Steps with side-by-side code |
 | --- | --- |
-| <a href="docs/media/zoom.png"><img src="docs/media/zoom.png" width="100%" alt="A diagram box opened into a panel showing its code, old on the left and new on the right"></a> | <a href="docs/media/step.png"><img src="docs/media/step.png" width="100%" alt="A step page: steps on the left, side-by-side code in the middle, a note on the right"></a> |
+| <a href="docs/media/how-it-runs.png"><img src="docs/media/how-it-runs.png" width="100%" alt="How it runs: five numbered step cards down a colored line, each with a plain sentence, what it passes on, and an Open in Neovim button"></a> | <a href="docs/media/step.png"><img src="docs/media/step.png" width="100%" alt="A step page: steps on the left, side-by-side code in the middle, a note on the right"></a> |
 | **All files & changes** | |
 | <a href="docs/media/all-files.png"><img src="docs/media/all-files.png" width="100%" alt="Every changed file with its line counts, a reviewed checkbox, and its step"></a> | |
 

@@ -142,7 +142,6 @@ export function mergeUpdate(input: MergeInput): MergeableData {
   const old = previous.walkthrough;
   const walkthrough: Walkthrough = {
     story: update?.story ?? old.story,
-    picture: update?.picture ?? old.picture,
     hardIdeas: mergedHardIdeas(old.hardIdeas, update?.newHardIdeas ?? []),
     flow: update?.flow ?? old.flow.map((step) => moveFlowStep(step, oldFiles, newFiles)),
     moreStories: update?.moreStories ?? movedMoreStories(old.moreStories, oldFiles, newFiles),

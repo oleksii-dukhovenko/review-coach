@@ -1,10 +1,7 @@
-import { createHash } from "node:crypto";
-
 import {
   GRID_COLUMNS, GRID_ROWS, STEP_KEYS,
   type PartKind, type PartLook, type Scene, type SceneLink, type ScenePart, type StoryStep, type Train, type TrainGroup, type TrainScene,
 } from "./sceneSchema.ts";
-import type { Walkthrough } from "./schemas.ts";
 
 const MAX_PARTS = 8;
 const MAX_SCENE_LINKS = 6;
@@ -12,24 +9,6 @@ const MAX_GROUPS = 8;
 const MAX_TRAIN_LINKS = 8;
 const MAX_CODE_LINES = 160;
 const MAX_LABEL_WORDS = 3;
-
-/** A part's first and last code line, to find it again. */
-export type PartAnchor = { first: string; last: string };
-
-/** What the anatomy job saves for one PR. */
-export type AnatomyData = {
-  scene: Scene | null;
-  // - Story and big picture the scene was made from.
-  basedOn: string;
-  // - Keyed by part id; only parts with code.
-  anchors?: Record<string, PartAnchor>;
-};
-
-/** A file's lines in the checkout; empty when it is gone. */
-export type FileLines = (file: string) => string[];
-
-/** What the train job saves for one train. */
-export type TrainSceneData = { scene: TrainScene | null };
 
 type CodeLink = { file: string; startLine: number; endLine: number };
 
@@ -45,10 +24,6 @@ const LOOK_FIELDS_BY_KIND: Record<PartKind, LookField[]> = {
   cabinet: ["light"], light: ["light"], drawer: ["open", "count"], card: [], probe: [], gauge: ["level"],
   lock: ["open"], conveyor: ["count"], lever: ["level"], press: ["count"], bin: ["count"], clock: ["level"],
 };
-
-function fingerprintOf(text: string): string {
-  return createHash("sha1").update(text).digest("hex");
-}
 
 /** Drops paths that do not exist and keeps line ranges inside the file. */
 export function checkedCodeLink<T extends CodeLink>(item: T, lineCount: number): T {
@@ -179,73 +154,6 @@ export function checkedScene(scene: Scene, lineCountOf: (file: string) => number
   const steps = orderedSteps(scene.steps, parts);
   if (parts.length === 0 || !steps) return null;
   return { ...scene, parts, links: neighbourLinks(scene.links, parts, MAX_SCENE_LINKS), steps };
-}
-
-function anchorOf(part: ScenePart, linesOf: FileLines): PartAnchor {
-  const lines = linesOf(part.file);
-  return { first: lines[part.startLine - 1] ?? "", last: lines[part.endLine - 1] ?? "" };
-}
-
-/** Each code part's first and last line, as text. */
-export function anchorsOf(scene: Scene, linesOf: FileLines): Record<string, PartAnchor> {
-  const withCode = scene.parts.filter((part) => part.file !== "");
-  return Object.fromEntries(withCode.map((part) => [part.id, anchorOf(part, linesOf)]));
-}
-
-/** The 1-based number of the line with this text nearest `near`. */
-function nearestLineWith(lines: string[], text: string, near: number): number | undefined {
-  const matches = lines.flatMap((line, index) => (line === text ? [index + 1] : []));
-  const byDistance = (left: number, right: number) => Math.abs(left - near) - Math.abs(right - near);
-  return matches.sort(byDistance)[0];
-}
-
-function withoutCode(part: ScenePart): ScenePart {
-  return { ...part, file: "", startLine: 0, endLine: 0 };
-}
-
-/** The part at its lines' new place, or without code. */
-function movedPart(part: ScenePart, anchor: PartAnchor | undefined, linesOf: FileLines): ScenePart {
-  if (!part.file || !anchor) return part;
-  const lines = linesOf(part.file);
-  const startLine = nearestLineWith(lines, anchor.first, part.startLine);
-  const length = part.endLine - part.startLine;
-  const endLine = nearestLineWith(lines, anchor.last, (startLine ?? part.startLine) + length);
-  const isFound = startLine !== undefined && endLine !== undefined && endLine >= startLine;
-  return isFound ? { ...part, startLine, endLine } : withoutCode(part);
-}
-
-/** A kept scene, its code links moved and checked again. */
-export function movedAnatomy(data: AnatomyData, linesOf: FileLines): AnatomyData {
-  if (!data.scene) return data;
-  const parts = data.scene.parts.map((part) => movedPart(part, data.anchors?.[part.id], linesOf));
-  const scene = checkedScene({ ...data.scene, parts }, (file) => linesOf(file).length);
-  return { ...data, scene, anchors: scene ? anchorsOf(scene, linesOf) : {} };
-}
-
-/** Changes only when the walkthrough's story or big picture changes. */
-export function storyFingerprint(walkthrough: Walkthrough): string {
-  const { caption, diagram } = walkthrough.picture;
-  return fingerprintOf(JSON.stringify({ story: walkthrough.story, caption, diagram }));
-}
-
-/** True when the saved scene was made from this same story and picture. */
-export function canReuseAnatomy(previousData: unknown, walkthrough: Walkthrough, isFullRebuild: boolean): boolean {
-  const basedOn = (previousData as Partial<AnatomyData> | null | undefined)?.basedOn;
-  if (isFullRebuild || !basedOn) return false;
-  return basedOn === storyFingerprint(walkthrough);
-}
-
-/** Changes whenever a PR joins or leaves the train, or is renamed. */
-export function trainFingerprint(train: Train): string {
-  return fingerprintOf(train.members.map((member) => `${member.number}:${member.title}`).join("\n"));
-}
-
-type SavedTrainJob = { builtFor: string | null; data: unknown };
-
-/** True when a train scene was already made for these exact members. */
-export function hasTrainSceneFor(job: SavedTrainJob | undefined, fingerprint: string): boolean {
-  if (!job?.data) return false;
-  return job.builtFor === fingerprint;
 }
 
 /** Each PR stays in the first group that names it; unknown numbers go. */

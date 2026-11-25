@@ -1,4 +1,4 @@
-// - The code line cursor: figures, the zoomed code, and the whole-file drawer.
+// - The code line cursor: figures and the whole-file drawer.
 // - nextCell is pure; the rest reads the page.
 
 import { focusQuietly } from "../keys.ts";
@@ -96,13 +96,13 @@ function cellPositions(cells: HTMLElement[]): CellPos[] {
 }
 
 function pageFigureCells(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(FIGURE_CELL)].filter((cell) => isShown(cell) && !cell.closest(".zoom-panel"));
+  return [...document.querySelectorAll<HTMLElement>(FIGURE_CELL)].filter(isShown);
 }
 
-/** The cells a move may reach: the zoom panel, the drawer, or the page. */
+/** The cells a move may reach: the drawer, or the page. */
 function cellsAround(cell: HTMLElement): HTMLElement[] {
-  const panel = cell.closest(".zoom-panel") ?? cell.closest(".viewer-code");
-  return panel ? lineCells(panel) : pageFigureCells();
+  const drawer = cell.closest(".viewer-code");
+  return drawer ? lineCells(drawer) : pageFigureCells();
 }
 
 function focusAndReveal(cell: HTMLElement | undefined): boolean {
@@ -130,7 +130,7 @@ function drawerRowAfter(row: HTMLElement, move: LineMove): HTMLElement | undefin
   return undefined;
 }
 
-/** Moves focus one line from the focused one; stays in the zoom panel or drawer. */
+/** Moves focus one line from the focused one; stays in the drawer. */
 export function moveLineFocus(from: Element, move: LineMove, isWithinFigure = false): boolean {
   const cell = lineCellOf(from);
   if (!cell) return false;
@@ -153,10 +153,10 @@ export function hasLineOnSide(from: Element, side: CellSide): boolean {
   return isOtherHalf && target.matches(FIGURE_CELL);
 }
 
-/** Focuses a figure line by file, line number and side; the zoom panel's copy first. */
+/** Focuses a figure line by file, line number and side. */
 export function focusLine(file: string, line: number, side: LineSide): boolean {
   const selector = `.code[data-file="${CSS.escape(file)}"][data-line="${line}"][data-side="${side}"]`;
-  const code = document.querySelector(`.zoom-panel ${selector}`) ?? document.querySelector(selector);
+  const code = document.querySelector(selector);
   return focusQuietly(code?.closest(".fig-half"));
 }
 

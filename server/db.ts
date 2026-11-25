@@ -6,12 +6,11 @@ import { config } from "./config.ts";
 import type { MainJobKind } from "./jobKinds.ts";
 import type { JobStatus, PullRequest } from "./types.ts";
 
-// - Train jobs are stored under the train's key.
-export type JobKind = MainJobKind | "guide" | "anatomy" | "train";
+export type JobKind = MainJobKind | "guide";
 
 // - Built from a walkthrough.
 // - Saving one never replaces the ask context.
-const KEEPS_ASK_CONTEXT: JobKind[] = ["guide", "anatomy", "train"];
+const KEEPS_ASK_CONTEXT: JobKind[] = ["guide"];
 
 export type JobRecord = {
   prKey: string;

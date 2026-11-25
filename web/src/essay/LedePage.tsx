@@ -223,7 +223,7 @@ function MoreAboutThisPr({ isOpen, onToggle, children }: MoreProps) {
   return (
     <div className="lede-more">
       <button className="btn btn-ghost lede-more-toggle" aria-expanded={isOpen} onClick={onToggle}>
-        {isOpen ? "Hide the details" : "More about this PR: where to look hardest, diagrams, the full story"}
+        {isOpen ? "Hide the details" : "More about this PR: where to look hardest, the full story"}
       </button>
       {isOpen ? <div className="lede-more-body">{children}</div> : null}
     </div>

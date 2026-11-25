@@ -71,24 +71,6 @@ export const KEYMAP = {
     title: "Your review", level: "widget", isDocOnly: true,
     bindings: [{ id: "submit", combos: ["Mod+Enter"], label: "Submit the review (asks you first)" }],
   },
-  bigPicture: {
-    title: "Big-picture box", level: "widget", isDocOnly: true,
-    bindings: [{ id: "open", combos: ["Enter", "Space"], label: "Look inside" }],
-  },
-  flow: {
-    title: "How it runs", level: "widget", isDocOnly: true,
-    bindings: [
-      { id: "move", combos: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "j", "k"], label: "Move between flow steps" },
-      { id: "ends", combos: ["Home", "End"], label: "First or last flow step" },
-    ],
-  },
-  train: {
-    title: "Train drawing", level: "widget", isDocOnly: true,
-    bindings: [
-      { id: "links", combos: ["Enter", "Space"], label: "Go to this part's PR links" },
-      { id: "back", combos: ["Escape"], label: "From the links, go back to the part" },
-    ],
-  },
   filterBox: {
     title: "In the filter box", level: "widget", isDocOnly: true, shownWith: ["inbox"],
     bindings: [
@@ -140,10 +122,6 @@ export const KEYMAP = {
   drawer: {
     title: "Whole-file drawer", level: "panel",
     bindings: [{ id: "close", combos: ["Escape"], label: "Close the drawer" }],
-  },
-  zoom: {
-    title: "Zoomed picture", level: "panel",
-    bindings: [{ id: "close", combos: ["Escape"], label: "Zoom out" }],
   },
   inbox: {
     title: "Inbox", level: "page",

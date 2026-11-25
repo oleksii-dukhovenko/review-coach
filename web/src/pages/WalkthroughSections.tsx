@@ -1,15 +1,10 @@
 import { useId, useState, type KeyboardEvent } from "react";
 
-import type { DiffFile, PrRoute, RemovedSymbol, Walkthrough, WalkthroughChange } from "../api.ts";
+import type { RemovedSymbol, Walkthrough, WalkthroughChange } from "../api.ts";
 import { Markdown } from "../components/basics.tsx";
-import { FlowDiagram } from "../components/FlowDiagram.tsx";
 import { Icon } from "../components/Icon.tsx";
 
 type Story = Walkthrough["story"];
-
-type FlowStep = Walkthrough["flow"][number];
-
-type OpenLine = (file: string, line: number, side: "LEFT" | "RIGHT") => void;
 
 const HIDDEN = { display: "none" } as const;
 
@@ -74,26 +69,6 @@ export function ChangesBanner({ change, onOpenFile }: { change: WalkthroughChang
         Commits <span className="mono">{shortSha(change.fromSha)}</span> → <span className="mono">{shortSha(change.toSha)}</span>.
         Everything else, and your answers and checkmarks, were kept.
       </div>
-    </section>
-  );
-}
-
-export function FlowSection({ route, flow, files, onOpenLine }: { route: PrRoute; flow: FlowStep[]; files: DiffFile[]; onOpenLine: OpenLine }) {
-  const [isOpen, setIsOpen] = useState(true);
-  const contentId = useId();
-  if (flow.length === 0) return null;
-  return (
-    <section id="flow">
-      <h2>
-        <Icon name="flow" /> How it runs
-        <button className="link-button small" aria-expanded={isOpen} aria-controls={contentId} onClick={() => setIsOpen(!isOpen)}>{isOpen ? "Hide" : "Show"}</button>
-      </h2>
-      {isOpen ? (
-        <div id={contentId}>
-          <p className="small muted">Each column is a part of the system. Follow the arrows, or press Next, or use the arrow keys on a step, to walk through it with the code.</p>
-          <FlowDiagram route={route} flow={flow} files={files} onOpenLine={onOpenLine} />
-        </div>
-      ) : null}
     </section>
   );
 }

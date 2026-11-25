@@ -32,7 +32,7 @@ export function setAutoPrepareMode(mode: AutoPrepare): void {
 }
 
 // - Built from a ready walkthrough.
-const AUTO_BUILT_AFTER_WALKTHROUGH: JobKind[] = ["guide", "anatomy"];
+const AUTO_BUILT_AFTER_WALKTHROUGH: JobKind[] = ["guide"];
 
 function unbuiltFollowOns(pr: PullRequest): JobKind[] {
   if (!isWalkthroughReady(pr)) return [];

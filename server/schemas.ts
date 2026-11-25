@@ -12,9 +12,6 @@ const proof = z.object({
 
 const glossaryEntry = z.object({ term: z.string(), meaning: z.string().describe("Max 12 words. Plain words.") });
 
-const MERMAID_RULES = "Mermaid source, 'flowchart LR' or 'flowchart TD'. Max 8 nodes. Node labels max 4 plain words, in double quotes. "
-  + "Tag nodes this PR adds with :::added and nodes it changes with :::changed. No styling, no classDef, no click lines. Empty string if a picture would not help.";
-
 const flowStep = z.object({
   actor: z.string().describe("Who does this step: a part of the system, max 3 words, e.g. 'Bridge handler'. Reuse the exact same name for every step that part does. Max 5 different actors."),
   label: z.string().describe("Max 5 plain words on what happens, e.g. 'Settings page draws checkbox'. No file, function or folder names."),
@@ -42,7 +39,6 @@ const hardIdea = z.object({
   title: z.string().describe("Plain name, max 6 words"),
   oneLiner: z.string().describe("The whole idea in one plain sentence, max 20 words, no jargon"),
   analogy: z.string().describe("One everyday image, one sentence, max 15 words"),
-  diagram: z.string().describe(MERMAID_RULES),
   jsExample: z.string().describe("A JS/Node one-liner that does the same thing, or empty"),
   term: z.string().describe("The technical name, e.g. 'import prefix'"),
   file: z.string().describe("Where it shows up in this PR"),
@@ -136,19 +132,6 @@ const story = z.object({
   glossary: z.array(glossaryEntry).describe("Domain nouns used below, defined first. Max 8."),
 });
 
-const pictureNode = z.object({
-  id: z.string().describe("The Mermaid node id, exactly as written in the diagram source"),
-  file: z.string().describe("Repo path of the code this box stands for, at the PR head. Empty if the box is not code in this repo."),
-  startLine: z.number().int().describe("First line of that function or block, new-file line numbers. 0 if file is empty."),
-  endLine: z.number().int().describe("Last line of that function or block. Cover the whole function, max 120 lines."),
-});
-
-const picture = z.object({
-  caption: z.string().describe("Max 12 words: what the picture shows"),
-  diagram: z.string().describe(MERMAID_RULES),
-  nodes: z.array(pictureNode).describe("Where each box lives in the code: one entry per node in the diagram"),
-});
-
 export const plainWordsSchema = z.object({
   notes: z.array(z.object({ id: z.string().describe("The note id, exactly as given"), title: noteTitle, oneLiner: noteOneLiner })),
   questions: z.array(z.object({
@@ -156,11 +139,8 @@ export const plainWordsSchema = z.object({
   })),
 });
 
-export const pictureMapSchema = z.object({ nodes: z.array(pictureNode).describe("One entry per node in the diagram") });
-
 export const walkthroughSchema = z.object({
   story,
-  picture: picture.describe("The big picture: the parts this PR touches and how they connect"),
   hardIdeas: z.array(hardIdea).describe("The 1-4 ideas in this PR hardest for the reader to grasp, explained simply. Skip ones listed as already known."),
   flow: z.array(flowStep).describe("Call chain in run order, entry point first. 3-6 steps."),
   moreStories: z.array(moreStory).describe(
@@ -174,7 +154,6 @@ export const walkthroughUpdateSchema = z.object({
   sinceLastTime: z.string().describe("What the new commits changed, in max 2 short plain sentences"),
   stops: z.array(tourStop).describe("Exactly one stop per file under 'Files to redo', in the order the code runs"),
   story: story.nullable().describe("A corrected story only if the old one is now wrong; otherwise null"),
-  picture: picture.nullable().describe("A corrected picture only if the parts or links changed; otherwise null"),
   flow: z.array(flowStep).nullable().describe("A corrected flow only if the steps changed; otherwise null"),
   moreStories: z.array(moreStory).nullable().describe("Corrected other stories only if they changed; otherwise null"),
   newHardIdeas: z.array(hardIdea).describe("Hard ideas the new code adds. Usually empty."),
@@ -187,7 +166,6 @@ export type HardIdea = z.infer<typeof hardIdea>;
 export type MoreStory = z.infer<typeof moreStory>;
 export type StartHere = z.infer<typeof startHere>;
 export type Proof = z.infer<typeof proof>;
-export type PictureNode = z.infer<typeof pictureNode>;
 
 const guideFile = z.object({
   file: z.string(),
@@ -241,5 +219,4 @@ export const walkthroughJsonSchema = toClaudeJsonSchema(walkthroughSchema);
 export const walkthroughUpdateJsonSchema = toClaudeJsonSchema(walkthroughUpdateSchema);
 export const triageJsonSchema = toClaudeJsonSchema(triageSchema);
 export const guideJsonSchema = toClaudeJsonSchema(guideSchema);
-export const pictureMapJsonSchema = toClaudeJsonSchema(pictureMapSchema);
 export const plainWordsJsonSchema = toClaudeJsonSchema(plainWordsSchema);

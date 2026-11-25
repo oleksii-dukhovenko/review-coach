@@ -9,7 +9,7 @@ const question = { id: "q1", line: 5, endLine: 5, side: "RIGHT" as const, questi
 const data = {
   walkthrough: {
     story: { tldr: "", before: "", after: "", whatItDoes: "", whyNeeded: "", glossary: [] },
-    picture: { caption: "", diagram: "", nodes: [] }, hardIdeas: [], flow: [],
+    hardIdeas: [], flow: [],
     tour: [{ file: "a.ts", whyItMatters: "", notes: [note, { ...note, title: "Second" }], questions: [question] }],
   },
   files: [], removed: [],

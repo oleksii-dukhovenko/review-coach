@@ -189,7 +189,6 @@ describe("the key map", () => {
     ["everywhere", "pr", "prReview", "step", "codeLine"],
     ["everywhere", "pr", "prReview", "files", "codeLine"],
     ["everywhere", "drawer", "drawerLine"],
-    ["everywhere", "zoom", "codeLine"],
   ];
 
   it("gives no key two meanings in scopes that are active together", () => {
