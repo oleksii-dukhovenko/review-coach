@@ -24,7 +24,7 @@ const CHANGE_LABEL: Record<StepChange, string> = {
 
 /**
  * The main story, then any other stories.
- * - Walkthroughs built before other stories existed have only the main one.
+ * - Older walkthroughs have only the main one.
  */
 export function storiesOf(walkthrough: Walkthrough): RunStory[] {
   const main = { moment: walkthrough.story.moment, flow: walkthrough.flow };
@@ -45,7 +45,7 @@ function laneClass(laneIndex: number): string {
   return `lane-${laneIndex % LANE_COLOUR_COUNT}`;
 }
 
-/** A bend from the last step's lane down into this step's dot. */
+/** Curve from the last step's lane into this dot. */
 function bendFrom(previousLane: number, lane: number): string {
   const startX = laneX(previousLane);
   const endX = laneX(lane);
@@ -56,8 +56,9 @@ function bendFrom(previousLane: number, lane: number): string {
 type RailProps = { laneCount: number; lane: number; previousLane: number | undefined; isLast: boolean; number: number; change: StepChange };
 
 /**
- * One row of the rail: a faint line per part of the system, and this step's dot.
- * - A thread joins each dot to the next, bending across when the part changes.
+ * One row of the rail.
+ * - A faint line per part of the system.
+ * - A thread joins each dot to the next.
  */
 function Rail({ laneCount, lane, previousLane, isLast, number, change }: RailProps) {
   const width = laneCount * LANE_GAP;
@@ -95,7 +96,7 @@ function StepCard({ route, step, lane, change, onOpenLine }: CardProps) {
   );
 }
 
-/** What one step passes to the next, written on the thread between them. */
+/** What one step passes to the next. */
 function HandOff({ step }: { step: FlowStep }) {
   const handOff = handOffOf(step);
   if (!handOff) return null;
@@ -114,29 +115,37 @@ function WhoTakesPart({ lanes }: { lanes: string[] }) {
 
 type RunProps = { route: PrRoute; story: RunStory; files: DiffFile[]; onOpenLine: OpenLine };
 
-/** One story drawn top to bottom: a dot per step on its part's lane, the words beside it. */
-function StoryRun({ route, story, files, onOpenLine }: RunProps) {
-  const lanes = lanesOf(story.flow);
+type RowProps = RunProps & { lanes: string[]; stepIndex: number };
+
+/** One step: its dot on the rail, its card beside it. */
+function StoryRow({ route, story, files, onOpenLine, lanes, stepIndex }: RowProps) {
   const laneOf = (step: FlowStep) => lanes.indexOf(actorOf(step));
+  const step = story.flow[stepIndex];
+  const previousStep = story.flow[stepIndex - 1];
+  const isLast = stepIndex === story.flow.length - 1;
+  const change = stepChange(step, files);
+  return (
+    <li className="story-row">
+      <Rail laneCount={lanes.length} lane={laneOf(step)} previousLane={previousStep ? laneOf(previousStep) : undefined}
+        isLast={isLast} number={stepIndex + 1} change={change} />
+      <div className="story-step">
+        <StepCard route={route} step={step} lane={laneOf(step)} change={change} onOpenLine={onOpenLine} />
+        {isLast ? null : <HandOff step={step} />}
+      </div>
+    </li>
+  );
+}
+
+/** One story, drawn top to bottom. */
+function StoryRun(props: RunProps) {
+  const { story } = props;
+  const lanes = lanesOf(story.flow);
   return (
     <>
       {story.moment ? <p className="flow-moment">{story.moment}:</p> : null}
       <WhoTakesPart lanes={lanes} />
       <ol className="story-run">
-        {story.flow.map((step, stepIndex) => {
-          const change = stepChange(step, files);
-          const previousStep = story.flow[stepIndex - 1];
-          return (
-            <li key={stepIndex} className="story-row">
-              <Rail laneCount={lanes.length} lane={laneOf(step)} previousLane={previousStep ? laneOf(previousStep) : undefined}
-                isLast={stepIndex === story.flow.length - 1} number={stepIndex + 1} change={change} />
-              <div className="story-step">
-                <StepCard route={route} step={step} lane={laneOf(step)} change={change} onOpenLine={onOpenLine} />
-                {stepIndex < story.flow.length - 1 ? <HandOff step={step} /> : null}
-              </div>
-            </li>
-          );
-        })}
+        {story.flow.map((_step, stepIndex) => <StoryRow key={stepIndex} {...props} lanes={lanes} stepIndex={stepIndex} />)}
       </ol>
     </>
   );
@@ -161,8 +170,8 @@ function StoryPicker({ stories, pickedIndex, onPick }: PickerProps) {
 type StoryMapProps = { route: PrRoute; walkthrough: Walkthrough; files: DiffFile[]; onOpenLine: OpenLine };
 
 /**
- * How it runs, drawn: who does what, in order, with a way into the code at every step.
- * - A PR that does several separate things shows one short story at a time.
+ * How it runs, drawn: who does what, in order.
+ * - Several separate changes show one story at a time.
  */
 export function StoryMap({ route, walkthrough, files, onOpenLine }: StoryMapProps) {
   const [pickedIndex, setPickedIndex] = useState(0);
