@@ -23,6 +23,7 @@ const flowStep = z.object({
   sendsExplained: z.string().describe(
     "For someone brand new to this codebase and this PR: what the thing in sends is, in everyday words, and where it comes from "
     + "(who or what makes it, and from what). One or two short sentences, max 35 words. "
+    + "Everyday words: no terms like stdout, payload, boolean or null. "
     + "If a code name must appear, say what it means right next to it. Empty when sends is empty.",
   ),
   inPlainWords: z.string().describe(
