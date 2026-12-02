@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { moveAnchored } from "../server/anchors.ts";
 import { parseUnifiedDiff } from "../server/diff.ts";
-import type { TourStop, Walkthrough } from "../server/schemas.ts";
+import { walkthroughUpdateSchema, type TourStop, type Walkthrough } from "../server/schemas.ts";
 import type { DiffFile } from "../server/types.ts";
 import { mergeUpdate, planUpdate, withUniqueIds, type MergeableData } from "../server/walkthroughMerge.ts";
 
@@ -51,6 +51,10 @@ function question(id: string, line: number) {
 
 function stopFor(file: string, questionIds: string[], line: number): TourStop {
   return { file, whyItMatters: "why", notes: [], questions: questionIds.map((id) => question(id, line)) };
+}
+
+function flowStepAt(label: string, line: number): Walkthrough["flow"][number] {
+  return { actor: "Order code", label, layer: "logic", file: "order.go", line, explanation: "", sends: "", sendsExplained: "", inPlainWords: label };
 }
 
 function previousWith(file: DiffFile, stop: TourStop): MergeableData {
@@ -108,13 +112,31 @@ describe("mergeUpdate", () => {
   it("uses Claude's stop for a redone file and keeps its old place in the tour", () => {
     const previous = previousWith(ORDER_V1, stopFor("order.go", ["q1"], 11));
     const plan = planUpdate(previous, [ORDER_REWRITTEN]);
-    const update = { sinceLastTime: "Tax is now rounded.", stops: [stopFor("order.go", ["q1", "u1-1"], 11)], story: null, flow: null, moreStories: null, shouldExist: null, newHardIdeas: [] };
+    const update = { sinceLastTime: "Tax is now rounded.", stops: [stopFor("order.go", ["q1", "u1-1"], 11)], story: null, flow: [], moreStories: [], shouldExist: null, newHardIdeas: [] };
     const merged = mergeUpdate({
       previous, plan, update, newFiles: [ORDER_REWRITTEN], removed: [],
       change: { fromSha: "aaa", toSha: "bbb", at: "2026-10-06T00:00:00Z" }, idPrefix: "u1-",
     });
     expect(merged.walkthrough.tour.map((stop) => stop.questions.map((kept) => kept.id))).toEqual([["q1", "u1-1"]]);
     expect(merged.changes?.[0]).toMatchObject({ summary: "Tax is now rounded.", files: ["order.go"] });
+  });
+
+  it("shows Claude's new step by step after new commits, not the old one", () => {
+    const previous = previousWith(ORDER_V1, stopFor("order.go", ["q1"], 11));
+    previous.walkthrough.flow = [flowStepAt("Old tax step", 11)];
+    const plan = planUpdate(previous, [ORDER_REWRITTEN]);
+    const newFlow = [flowStepAt("Tax gets rounded", 11), flowStepAt("Total is saved", 12)];
+    const update = { sinceLastTime: "Tax is now rounded.", stops: [stopFor("order.go", ["q1"], 11)], story: null, flow: newFlow, moreStories: [], shouldExist: null, newHardIdeas: [] };
+    const merged = mergeUpdate({
+      previous, plan, update, newFiles: [ORDER_REWRITTEN], removed: [],
+      change: { fromSha: "aaa", toSha: "bbb", at: "2026-10-06T00:00:00Z" }, idPrefix: "u1-",
+    });
+    expect(merged.walkthrough.flow.map((step) => step.label)).toEqual(["Tax gets rounded", "Total is saved"]);
+  });
+
+  it("refuses an update that leaves out the step by step", () => {
+    const update = { sinceLastTime: "", stops: [], story: null, flow: null, moreStories: null, shouldExist: null, newHardIdeas: [] };
+    expect(() => walkthroughUpdateSchema.parse(update)).toThrow();
   });
 });
 

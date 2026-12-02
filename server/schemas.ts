@@ -171,8 +171,13 @@ export const walkthroughUpdateSchema = z.object({
   stops: z.array(tourStop).describe("Exactly one stop per file under 'Files to redo', in the order the code runs"),
   story: story.nullable().describe("A corrected story only if the old one is now wrong; otherwise null"),
   shouldExist: shouldExist.nullable().describe("A corrected answer only if the new commits change it; otherwise null"),
-  flow: z.array(flowStep).nullable().describe("A corrected flow only if the steps changed; otherwise null"),
-  moreStories: z.array(moreStory).nullable().describe("Corrected other stories only if they changed; otherwise null"),
+  flow: z.array(flowStep).describe(
+    "The whole flow for the code as it is now, 3-6 steps. Copy old steps that still hold word for word. "
+    + "Rewrite or add steps for what the new commits changed.",
+  ),
+  moreStories: z.array(moreStory).describe(
+    "The other stories for the code as it is now, same rules as before. Copy old ones that still hold. Empty if the PR does one thing.",
+  ),
   newHardIdeas: z.array(hardIdea).describe("Hard ideas the new code adds. Usually empty."),
 });
 

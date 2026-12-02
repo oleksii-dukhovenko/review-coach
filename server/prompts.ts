@@ -114,6 +114,10 @@ function describeInterdiff(interdiff: string): string {
   return `${interdiff.slice(0, MAX_INTERDIFF_CHARS)}\n\n[Cut off. Read the files for the rest.]`;
 }
 
+function oldFlowJson(walkthrough: Walkthrough): string {
+  return JSON.stringify({ flow: walkthrough.flow, moreStories: walkthrough.moreStories ?? [] }, null, 1);
+}
+
 /** Updates a walkthrough for new commits, touching only what they changed. */
 export function walkthroughUpdatePrompt(input: UpdateInput): string {
   return [
@@ -129,8 +133,10 @@ Their answers are saved by question id, so:
 - A question that still applies keeps its exact id. Fix its line numbers and wording if needed.
 - A new question gets an id starting with "${input.idPrefix}", e.g. "${input.idPrefix}1".
 - Drop questions and notes the new code made wrong.
+- Always send the whole flow and other stories for the code as it is now, not only the parts that changed.
 Line numbers: RIGHT side uses new-file lines; LEFT side uses old-file lines of deleted code.`,
     `## The walkthrough so far\n${describeOldWalkthrough(input.walkthrough)}`,
+    `## The old flow and other stories (JSON)\n${untrustedBlock("pr_old_flow", oldFlowJson(input.walkthrough))}`,
     `## Files to redo\n${input.redoFiles.map((file) => `- ${file.path}`).join("\n")}`,
     `## Their old stops (JSON)\n${untrustedBlock("pr_old_stops", JSON.stringify(input.oldStops, null, 1))}`,
     `## What the new commits changed\n${untrustedBlock("pr_interdiff", describeInterdiff(input.interdiff))}`,
