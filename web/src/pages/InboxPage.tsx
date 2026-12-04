@@ -406,13 +406,17 @@ type FilterBox = {
   onKey: (event: React.KeyboardEvent<HTMLInputElement>) => void;
 };
 
+/** The app's name at the top of the sidebar; goes back to the inbox. */
+function Brand() {
+  return <a href="#/" className="brand"><BrandMark size={18} /> Review Coach</a>;
+}
+
 function TopBar({ inbox, filter, isRefreshing, onRefresh, version }: {
   inbox: Inbox | null; filter: FilterBox; isRefreshing: boolean; onRefresh: () => void; version: VersionState;
 }) {
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <a href="#/" className="brand"><BrandMark /> Review Coach</a>
         <label className="filter-box">
           <Icon name="search" size={16} />
           <input ref={filter.input} type="search" value={filter.query} placeholder="Filter by title, repo or author" aria-label="Filter pull requests"
@@ -603,7 +607,14 @@ export function InboxPage() {
 
   const filter: FilterBox = { input: filterInput, query, onQuery: setQuery, onKey: filterKeyHandler(query, shownRows, cursor, setQuery) };
   const topBar = <TopBar inbox={inbox} filter={filter} isRefreshing={isRefreshing} onRefresh={() => void refreshFromGitHub()} version={version} />;
-  if (!inbox) return <>{topBar}<main className="content"><p className="muted">{error ?? "Loading..."}</p></main></>;
+  if (!inbox) {
+    return (
+      <div className="app-shell">
+        <nav className="sidebar" aria-label="Inbox sections"><Brand /></nav>
+        <div className="app-main">{topBar}<main className="inbox-body"><p className="muted">{error ?? "Loading..."}</p></main></div>
+      </div>
+    );
+  }
 
   const isSearching = query.trim() !== "";
   const section = sectionInfo(chosen);
@@ -614,19 +625,24 @@ export function InboxPage() {
     : show === "all" ? section.empty : `None here are ${show === "ready" ? "ready to read" : "unprepared"}.`;
 
   return (
-    <>
-      {topBar}
-      <div className="content inbox-layout">
-        <nav className="inbox-nav" aria-label="Inbox sections">
+    <div className="app-shell">
+      <nav className="sidebar" aria-label="Inbox sections">
+        <Brand />
+        <div className="sidebar-sections">
           <div className="nav-group">For you to review</div>
           <NavItem section={REVIEW_SECTION} count={inbox.review.length} isChosen={!isSearching && chosen === "review"} onPick={() => pick("review")} />
           <div className="nav-group">Your PRs</div>
           {MY_SECTIONS.map((mine) => (
             <NavItem key={mine.key} section={mine} count={rowsOfSection(inbox, mine.key).length} isChosen={!isSearching && chosen === mine.key} onPick={() => pick(mine.key)} />
           ))}
+        </div>
+        <div className="sidebar-foot">
           <AutoPrepareSetting mode={inbox.autoPrepare} onChange={changeAutoPrepare} />
           <VersionLine version={version} />
-        </nav>
+        </div>
+      </nav>
+      <div className="app-main">
+        {topBar}
         <main className="inbox-body">
           <div className="inbox-heading">
             <div>
@@ -642,6 +658,6 @@ export function InboxPage() {
           <InboxTable rows={shownRows} emptyText={emptyText} cursor={cursor} actions={{ onPrepare: prepare, onSelect: cursor.setCursorKey }} />
         </main>
       </div>
-    </>
+    </div>
   );
 }
