@@ -32,5 +32,5 @@ function preference<const T extends string>(key: string, choices: T[], fallback:
 }
 
 export const editor = preference("review-coach:editor", ["neovim", "vscode", "zed"], () => "neovim");
-export const diffLayout = preference("review-coach:diff", ["split", "unified"], () =>
+export const diffLayout = preference("review-coach:diff", ["split", "synced", "unified"], () =>
   typeof window !== "undefined" && window.innerWidth < 850 ? "unified" : "split");

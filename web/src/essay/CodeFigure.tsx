@@ -16,7 +16,7 @@ import type { PlacedComment } from "../placeComments.ts";
 import { isNoteAt, type AgentDeskNote } from "./agentDesk.ts";
 import { AgentDeskNoteList } from "./AgentDeskNoteBlock.tsx";
 import { StepContext, stepForLine, type StepFocus } from "./ChangeSteps.tsx";
-import { DiffGutter } from "./DiffGutter.tsx";
+import { CodeStage, DiffGutter, SyncedGutter } from "./DiffGutter.tsx";
 import { Composer } from "./Composer.tsx";
 import { focusedLineCell, focusLine, hasLineOnSide, lineCells, linePointOf, moveLineFocus, type CellSide, type LineMove } from "./lineCursor.ts";
 import {
@@ -38,8 +38,8 @@ type FigureProps = {
   stepFocus?: StepFocus;
   // - Questions open under the lines they ask about.
   showsQuestions?: boolean;
-  // - split: old beside new. unified: one column, deleted lines above added ones.
-  layout?: "split" | "unified";
+  // - split: old beside new. synced: old beside new, each side without blank rows. unified: one column, deleted lines above added ones.
+  layout?: "split" | "synced" | "unified";
 };
 
 function footnoteCovering(line: DiffLine, props: FigureProps): number | undefined {
@@ -523,6 +523,7 @@ function FileBar(caption: CaptionProps) {
         <select className="diff-picker" aria-label="Diff layout" value={caption.props.layout}
           onChange={(event) => diffLayout.select(event.target.value)}>
           <option value="split">Side by side</option>
+          <option value="synced">Synced scroll</option>
           <option value="unified">Unified</option>
         </select>
         <CallPicker {...caption.props} />
@@ -533,6 +534,8 @@ function FileBar(caption: CaptionProps) {
     </div>
   );
 }
+
+const LAYOUT_CLASS = { split: "is-split", synced: "is-split is-synced", unified: "is-unified" } as const;
 
 // - Ctrl+click a name to see its uses.
 export function CodeFigure(input: FigureProps) {
@@ -552,18 +555,24 @@ export function CodeFigure(input: FigureProps) {
   const dropPicksOnLeave = (event: React.FocusEvent<HTMLDivElement>) => {
     if (isFocusMovingOut(event)) keyPicks.setKeyRange(null);
   };
-  const isUnified = props.layout === "unified";
   const caption: CaptionProps = { props, hasFolds: items.some((item) => item.kind === "fold"), isFull, toggleFull };
+  const sides = <div className="diff-sides"><span>Before</span><span>After</span></div>;
+  const code = (
+    <div className="fig-body" ref={body} onBlur={dropPicksOnLeave}>
+      {props.layout === "split" ? <DiffGutter /> : null}
+      {props.layout === "synced" ? <SyncedGutter /> : null}
+      {items.map((item) => (isPair(item)
+        ? <SplitRowView key={rowKey(item.row)} row={item.row} marks={marks} />
+        : <FoldRow key={item.id} count={item.lines.length} reason={item.reason} onOpen={() => folds.openFold(item)} />))}
+    </div>
+  );
   return (
-    <figure className={`code-figure ${isUnified ? "is-unified" : "is-split"}`} id={figure.id}>
+    <figure className={`code-figure ${LAYOUT_CLASS[props.layout]}`} id={figure.id}>
       <FileBar {...caption} />
-      {!isUnified ? <div className="diff-sides"><span>Before</span><span>After</span></div> : null}
-      <div className="fig-body" ref={body} onBlur={dropPicksOnLeave}>
-        {isUnified ? null : <DiffGutter />}
-        {items.map((item) => (isPair(item)
-          ? <SplitRowView key={rowKey(item.row)} row={item.row} marks={marks} />
-          : <FoldRow key={item.id} count={item.lines.length} reason={item.reason} onOpen={() => folds.openFold(item)} />))}
-      </div>
+      {props.layout === "synced"
+        // - Synced code scrolls in its own window, as in JetBrains: the page's scroll would move the code a frame ahead of the slid side.
+        ? <div className="fig-window"><CodeStage>{sides}{code}</CodeStage></div>
+        : <>{props.layout === "split" ? sides : null}{code}</>}
     </figure>
   );
 }

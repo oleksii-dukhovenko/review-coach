@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import { api, type FileView, type PrRoute, type Reference, type ReferenceQuery } from "../api.ts";
+import { api, type DiffFile, type FileView, type PrRoute, type Reference, type ReferenceQuery } from "../api.ts";
+import { CompareView } from "./CompareView.tsx";
 import { focusedLineCell, moveLineFocus, type LineMove } from "../essay/lineCursor.ts";
 import { focusQuietly, isFocusLost, useKeys, useLayer } from "../keys.ts";
 import { commentFlags } from "./commentLines.ts";
@@ -219,40 +220,48 @@ function PeekRow({ route, query, onClose, onJump }: { route: PrRoute; query: Ref
   );
 }
 
-/** The whole file at the PR head, opened beside the page. */
-export function FileViewer({ route, viewer }: { route: PrRoute; viewer: FileViewerControls }) {
+/** The whole file at the PR head, opened beside the page; files the PR changes open as old beside new. */
+export function FileViewer({ route, viewer, files }: { route: PrRoute; viewer: FileViewerControls; files: DiffFile[] }) {
   const target = viewer.current;
   const panel = useRef<HTMLElement>(null);
   useLayer(panel, { isOpen: target !== undefined, onClose: viewer.close, initialFocus: () => targetRowIn(panel.current), scope: "drawer" });
   if (!target) return null;
-  return <FileViewerPanel key={`${target.file}:${target.line}`} route={route} target={target} viewer={viewer} panel={panel} />;
+  // - Added and deleted files have no other side to compare.
+  const diff = files.find((file) => file.path === target.file && (file.status === "modified" || file.status === "renamed"));
+  return <FileViewerPanel key={`${target.file}:${target.line}`} route={route} target={target} viewer={viewer} panel={panel} diff={diff} />;
 }
 
-type FileViewerPanelProps = { route: PrRoute; target: FileTarget; viewer: FileViewerControls; panel: RefObject<HTMLElement | null> };
+type FileViewerPanelProps = { route: PrRoute; target: FileTarget; viewer: FileViewerControls; panel: RefObject<HTMLElement | null>; diff?: DiffFile };
 
-function FileViewerPanel({ route, target, viewer, panel }: FileViewerPanelProps) {
+function viewerHint(isComparing: boolean, changedCount: number) {
+  if (isComparing) return "Old beside new · click a wavy line to show folded lines";
+  const changes = changedCount > 0 ? <><span className="legend-swatch changed" /> {changedCount} lines changed by this PR · </> : "This PR does not change this file · ";
+  return <>{changes}Ctrl+click a name, or press r on a line, to follow it</>;
+}
+
+function FileViewerPanel({ route, target, viewer, panel, diff }: FileViewerPanelProps) {
   const { view, error } = useFileView(route, target.file);
+  const [isComparing, setIsComparing] = useState(diff !== undefined);
   const changedCount = view?.changedLines.length ?? 0;
   useFocusKeptInPanel(panel);
   return (
     <>
       <div className="viewer-backdrop" onClick={viewer.close} />
-      <aside className="viewer" ref={panel} role="dialog" aria-modal="true" aria-label={`File ${target.file}`}>
+      <aside className={isComparing ? "viewer is-comparing" : "viewer"} ref={panel} role="dialog" aria-modal="true" aria-label={`File ${target.file}`}>
         <header className="viewer-header">
           <button disabled={!viewer.canGoBack} onClick={viewer.back} title="Back"><Icon name="arrowLeft" /></button>
           <div className="viewer-title">
             <div className="mono">{target.file}<span className="muted">:{target.line}</span></div>
-            <div className="small muted">
-              {changedCount > 0 ? <><span className="legend-swatch changed" /> {changedCount} lines changed by this PR · </> : "This PR does not change this file · "}
-              Ctrl+click a name, or press r on a line, to follow it
-            </div>
+            <div className="small muted">{viewerHint(isComparing, changedCount)}</div>
           </div>
+          {diff ? <button className="text-link" onClick={() => setIsComparing(!isComparing)}>{isComparing ? "New file only" : "Old beside new"}</button> : null}
           <button onClick={viewer.close} title="Close (Esc)"><Icon name="x" /></button>
         </header>
         <div className="viewer-body">
           {error ? <div className="banner error" style={{ margin: 12 }}>{error}</div> : null}
           {!view && !error ? <div className="muted small" style={{ padding: 16 }}>Opening...</div> : null}
-          {view ? <CodeLines route={route} view={view} targetLine={target.line} onOpen={viewer.open} /> : null}
+          {view && diff && isComparing ? <CompareView view={view} diff={diff} targetLine={target.line} /> : null}
+          {view && !(diff && isComparing) ? <CodeLines route={route} view={view} targetLine={target.line} onOpen={viewer.open} /> : null}
           {view?.isTruncated ? <div className="muted small" style={{ padding: 12 }}>File cut off after 20,000 lines.</div> : null}
         </div>
       </aside>
