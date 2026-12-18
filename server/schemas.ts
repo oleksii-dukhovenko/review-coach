@@ -35,8 +35,13 @@ const flowStep = z.object({
   ),
 });
 
+const openingAction = z.string().describe(
+  "Start with one complete sentence about a person, their action and goal. Use a concrete example, max 25 words. "
+  + "For background work, name the real trigger. No code names. Carry the same example through the flow.",
+);
+
 const moreStory = z.object({
-  moment: z.string().describe("When this story starts, as a person would say it, max 12 words, e.g. 'When a manager turns the setting on'."),
+  moment: openingAction,
   flow: z.array(flowStep).describe("This story's run in order, entry point first, 3-6 steps. Same rules as flow."),
 });
 
@@ -125,10 +130,7 @@ const startHere = z.object({
 });
 
 const story = z.object({
-  moment: z.string().describe(
-    "The real-world moment the flow starts, as a person would say it, max 12 words. "
-    + "e.g. 'When a terminal boots up', 'During a sale, when a card is tapped', 'When a developer opens a PR'.",
-  ),
+  moment: openingAction,
   startHere: startHere.describe("The first thing the reader sees, before any code. Assume they know nothing about this repo."),
   tldr: z.string().describe(`The whole PR in one plain sentence, max 20 words. ${PLAIN_WORDS}`),
   before: z.string().describe(`What a person saw or what happened before this PR. Max 2 short sentences. ${PLAIN_WORDS}`),
@@ -190,29 +192,53 @@ export type ShouldExist = z.infer<typeof shouldExist>;
 export type StartHere = z.infer<typeof startHere>;
 export type Proof = z.infer<typeof proof>;
 
-const guideFile = z.object({
+const codePiece = z.object({
   file: z.string(),
-  whatChanged: z.string().describe("Max 10 words: what changed in this file"),
+  firstLine: z.number().int().describe("First line of the code this is about. Take the whole function or block, not one line of it."),
+  lastLine: z.number().int(),
+  side: side.describe("RIGHT for new-file line numbers; deleted lines between them come along. LEFT only when the code was purely deleted."),
 });
 
-const guideChapter = z.object({
-  title: z.string().describe("Max 6 plain words, e.g. Checkout reprices on a 409"),
-  whyHere: z.string().describe(
-    "Why the reader reads this step now, one plain sentence, max 25 words, no code names. "
-    + "First step: where the story starts and why that is the place to begin. Later steps: how it follows from the step before.",
+const changeStep = z.object({
+  sentence: z.string(),
+  value: z.string().describe("Short example result at this point, or empty when there is no value."),
+  lines: z.array(z.object({
+    file: z.string(),
+    side,
+    line: z.number().int(),
+    expression: z.string().describe("Exact unique substring on this line, or empty to light the whole line."),
+  })),
+});
+
+const storyChange = z.object({
+  title: z.string().describe(
+    "What happens now, as one sentence with a subject and a verb, max 11 words. The subject is a person or a part of the app a person would recognize. "
+    + "Good: 'The popup puts that sale first and selects it'. Bad: 'The controller puts it first', 'The dialog hands over an id'. Never say controller, dialog, widget, helper, handler, service, hook or id.",
   ),
-  oneLiner: z.string().describe("Max 12 words: what this step does, the one thing to keep in mind"),
-  role: z.enum(["core", "follow-on", "supporting"]).describe("core = the heart of the change; follow-on = what it forces elsewhere; supporting = glue, types, tests, config"),
-  summary: z.string().describe(
-    "What the reader is about to read, 1-2 short plain sentences, max 35 words: what this code is for, then what this PR changes in it. "
-    + "Explain any name you use. Statements only: no questions, never 'Did you notice'.",
+  text: z.string().describe(
+    "How it happens, max 45 words, 2-3 short sentences, in this order: what this code gets, what it does with it or stores, what it passes on and to whom. "
+    + "Use the example from the moment ('table 12'). Say what it did before if that changed. Explain any code name you use.",
   ),
-  files: z.array(guideFile),
+  steps: z.array(changeStep).describe("2-6 steps for logic worth following. Empty for simple changes."),
+  pieces: z.array(codePiece).describe("The code that does it, 1-3 pieces, at most about 40 lines together. Only lines shown in the diff."),
+});
+
+const storyMoment = z.object({
+  title: z.string().describe("Max 7 words: who does what, e.g. 'Server taps Transfer Sales', 'Manager saves the tip rule', 'Terminal boots up'."),
+  who: z.string().describe("One or two words: the person's job (Server, Cashier, Manager, Cook, Support, Developer), or the thing that starts it when no person does (Terminal, Nightly job)."),
+  action: z.string().describe(
+    "The story's opening, one concrete sentence, max 25 words: where the person is, and what they press or do. Use a real-looking example. "
+    + "e.g. 'A server has table 12's sale open on the register and taps Transfer Sales.' Only buttons and screens you saw in the code or the PR description.",
+  ),
+  before: z.string().describe("What this person saw at this moment before the PR, max 20 words. Empty if this moment is new."),
+  now: z.string().describe("What this person sees at this moment now, max 20 words. 'Nothing visible' and what stays the same if so."),
+  role: z.enum(["core", "follow-on", "supporting"]).describe("core = the heart of the change; follow-on = what it forces elsewhere; supporting = docs, types, config"),
+  changes: z.array(storyChange).describe("What the app does in response, in the order it runs, 1-5 of them. Each one picks up what the one before handed on."),
 });
 
 export const guideSchema = z.object({
-  overview: z.string().describe("Max 20 words: the path through the steps"),
-  chapters: z.array(guideChapter).describe("Core first, then follow-on, then supporting. Every changed file appears in exactly one chapter."),
+  headline: z.string().describe("Max 14 words: what a person can do now that they could not before, e.g. 'A server can hand off the sale they are in without hunting for it'."),
+  moments: z.array(storyMoment).describe("The user's story in the order they would live it, 1-6 moments. What most people do most often comes first; supporting work comes last."),
 });
 
 export type Guide = z.infer<typeof guideSchema>;

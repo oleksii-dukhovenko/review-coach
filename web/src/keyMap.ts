@@ -161,12 +161,21 @@ export const KEYMAP = {
       { id: "focusStoryMap", combos: ["b"], label: "Go to How it runs" },
     ],
   },
-  step: {
-    title: "Step", level: "page",
+  story: {
+    title: "The story", level: "page",
     bindings: [
-      { id: "next", combos: ["n"], label: "Next step" },
-      { id: "previous", combos: ["p"], label: "Previous step" },
-      { id: "finishStep", combos: ["N"], label: "Finish the step: mark its files reviewed, go on" },
+      { id: "start", combos: ["n"], label: "Go to the first change not yet read" },
+      { id: "overview", combos: ["p"], label: "Back to the overview" },
+    ],
+  },
+  step: {
+    title: "Reading the changes", level: "page",
+    bindings: [
+      { id: "next", combos: ["n"], label: "Next step or change. The last Next marks the change read." },
+      { id: "previous", combos: ["p"], label: "Previous step or change" },
+      { id: "finishStep", combos: ["N"], label: "Skip to the next part of the story; this part counts as read" },
+      { id: "commentOnChange", combos: ["C"], label: "Comment on this change" },
+      { id: "openEditor", combos: ["e"], label: "Open this change in the selected IDE" },
       { id: "lineDown", combos: ["j"], label: MOVE_DOWN_A_LINE },
       { id: "lineUp", combos: ["k"], label: MOVE_UP_A_LINE },
       { id: "nextFile", combos: ["]"], label: "Next file" },
@@ -190,7 +199,8 @@ export const KEYMAP = {
     title: "Jump to", level: "page",
     bindings: [
       { id: "goOverview", combos: ["g o"], label: "Go to the overview" },
-      { id: "goSteps", combos: ["g s"], label: "Go to the first step not yet read" },
+      { id: "goSteps", combos: ["g s"], label: "Go to the first change not yet read" },
+      { id: "goStory", combos: ["g u"], label: "Go to the user story" },
       { id: "goFiles", combos: ["g f"], label: "Go to all files" },
       { id: "goFinish", combos: ["g d"], label: "Go to Finish" },
     ],

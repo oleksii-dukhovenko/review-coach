@@ -8,8 +8,9 @@ import { tagFiles } from "./fileTags.ts";
 import { checkProof, lineCounterFor } from "./proofCheck.ts";
 import { threadStamps } from "./jobKinds.ts";
 import { guidePrompt, triagePrompt, walkthroughPrompt, walkthroughUpdatePrompt } from "./prompts.ts";
+import { readTicket } from "./linearTicket.ts";
 import { traceRemovedCode } from "./removedCode.ts";
-import { collectRuleFiles } from "./rules.ts";
+import { collectReviewContext } from "./reviewContext.ts";
 import {
   guideJsonSchema, guideSchema, triageJsonSchema, triageSchema, walkthroughJsonSchema, walkthroughSchema,
   walkthroughUpdateJsonSchema, walkthroughUpdateSchema, type Guide, type Triage, type Walkthrough, type WalkthroughUpdate,
@@ -76,13 +77,13 @@ export async function buildWalkthrough(pr: PullRequest): Promise<BuiltJob<Walkth
   const checkout = await ensureCheckout(pr);
   const files = await readTaggedDiff(checkout.worktree, checkout.mergeBase, pr);
   const removed = await traceRemovedCode(checkout.mirror, files, checkout.mergeBase, pr.headSha);
-  const ruleFiles = await collectRuleFiles(checkout.worktree);
+  const context = await collectReviewContext(pr, checkout.worktree, files.map((file) => file.path));
   const built = await askClaudeWithRetry({
     cwd: checkout.worktree,
-    prompt: walkthroughPrompt({ pr, files, removed, ruleFiles }),
+    prompt: walkthroughPrompt({ pr, files, removed, context }),
     jsonSchema: walkthroughJsonSchema,
     parse: (raw) => walkthroughSchema.parse(raw),
-    addDirs: [config.rulesDir, config.conceptsDir],
+    addDirs: [config.conceptsDir],
   });
   const walkthrough = await checkWalkthroughProofs(built.data, lineCounterFor(checkout.worktree, checkout.mergeBase));
   return { data: { walkthrough, files, removed, plainNotes: true, plainQuestions: true }, sessionId: built.sessionId };
@@ -119,11 +120,11 @@ async function askForUpdate(context: UpdateContext, plan: UpdatePlan): Promise<B
     prompt: walkthroughUpdatePrompt({
       pr, files, redoFiles, oldStops, walkthrough: previous.data.walkthrough, idPrefix: updateIdPrefix(pr),
       interdiff: await readInterdiff(context.mirror, previous.builtFor, pr.headSha, plan.redo),
-      ruleFiles: await collectRuleFiles(context.worktree),
+      context: await collectReviewContext(pr, context.worktree, plan.redo),
     }),
     jsonSchema: walkthroughUpdateJsonSchema,
     parse: (raw) => walkthroughUpdateSchema.parse(raw),
-    addDirs: [config.rulesDir, config.conceptsDir],
+    addDirs: [config.conceptsDir],
   });
 }
 
@@ -165,7 +166,7 @@ function flowStoryOf(walkthrough: WalkthroughData["walkthrough"]): string {
   return [...moment, ...steps].join("\n");
 }
 
-/** Chapters for the Guide, written from an existing walkthrough. */
+/** The PR as a user story, written from an existing walkthrough. */
 export async function buildGuide(pr: PullRequest, walkthroughData: WalkthroughData): Promise<BuiltJob<Guide>> {
   const checkout = await ensureCheckout(pr);
   const { walkthrough, files } = walkthroughData;
@@ -177,6 +178,7 @@ export async function buildGuide(pr: PullRequest, walkthroughData: WalkthroughDa
       storySummary: `${walkthrough.story.whatItDoes}\n${walkthrough.story.whyNeeded}`,
       flowStory: flowStoryOf(walkthrough),
       tourNotes: walkthrough.tour.map((stop) => ({ file: stop.file, whyItMatters: stop.whyItMatters })),
+      ticket: await readTicket(pr),
     }),
     jsonSchema: guideJsonSchema,
     parse: (raw) => guideSchema.parse(raw),

@@ -1,49 +1,50 @@
 # Review Coach
 
-A PR review inbox that coaches you through each review with Claude, instead of reviewing for you.
+Follow a GitHub pull request from a user's action to the lines that change what they see. Review Coach runs locally and uses Claude to explain the code. You choose which comments to post.
 
-<a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="100%" alt="The inbox, a PR's overview, zooming into a box of the big picture, then a step where a line gets a review comment and a question for Claude"></a>
+[![A sample review follows a shopper's cart through the shipping calculation, code changes, callers and draft comments](docs/media/demo.gif)](docs/media/demo.mp4)
 
-<sub>A review in a minute: open a PR, zoom into the big picture, read a step, click a line to comment or ask. Click it for the full-quality video.</sub>
+[Watch the 33-second walkthrough (MP4)](https://raw.githubusercontent.com/oleksii-dukhovenko/review-coach/story-map/docs/media/demo.mp4) · The demo uses a fictional bookshop PR and sample review data.
 
 ## Install
 
+For the version shown here, start with a fresh checkout of `story-map`. You'll need Git, [Docker with Compose](https://docs.docker.com/get-docker/), the [GitHub CLI](https://cli.github.com) and [Claude Code](https://docs.claude.com/en/docs/claude-code). On Windows, run these commands in WSL.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/oleksii-dukhovenko/review-coach/master/install.sh | bash
+git clone --branch story-map https://github.com/oleksii-dukhovenko/review-coach.git ~/review-coach &&
+  bash ~/review-coach/install.sh
 ```
 
-That's it. It opens http://127.0.0.1:4477 when it's ready.
+The installer checks your GitHub login, asks for a Claude token on first use and opens [Review Coach](http://127.0.0.1:4477). Set `REVIEW_COACH_DIR` to the checkout path if you use another folder.
 
-**Updating:** the app checks GitHub for new versions. When there is one, click **Update available** in the top bar: it downloads, builds and restarts by itself, and keeps your reviews. Running the install command again also updates.
+**Already have a checkout?** With your work saved, switch to the branch and rerun the installer. This also updates the Linux helper that opens your editor.
 
-**Copies without that button** (installed before it existed, or run without Docker): run the install command once. It updates the copy, and stops `review-coach.service`, the older copy that runs without Docker.
+```bash
+cd ~/review-coach && git fetch origin && git switch story-map && bash install.sh
+```
 
-- You need [Docker](https://docs.docker.com/get-docker/), the [GitHub CLI](https://cli.github.com), and [Claude Code](https://docs.claude.com/en/docs/claude-code) with a Claude subscription.
-- It asks you to log in to GitHub if you aren't, and to paste a Claude token once.
-- It installs to `~/review-coach`. Set `REVIEW_COACH_DIR` to change that.
-- On Windows, run it in WSL.
+For subsequent app updates, use **Update available** in Docker. Rerun the installer for changes to the container or the desktop helper.
 
-## What you get
+## Walk through a review
 
-- **An inbox** of PRs waiting on your review, plus your own drafts and PRs with comments waiting on you.
-- **How it runs, drawn**: each step of the change as a card, in order, colored by the part of the system doing it. Every step opens in Neovim at its line. A PR that does several separate things gets a short story for each.
-- **A front page per PR**: what it does in one line, where to spend your attention, and how long each step takes.
-- **Steps that read like an article**: plain text, code figures, and notes in the margin next to their line.
-- **Side-by-side diffs** everywhere: old code on the left, new on the right.
-- **Click any line** to add a review comment or ask Claude about it. Drag across several lines for a range.
-- **Questions in the text** check you understood. Answer, click "Show me", or click "Explain".
-- **All files & changes** on one page, with a checkbox per file.
-- **Ctrl+click any name** to see where that exact thing is used, through real language servers for Go, Dart, and TypeScript.
-- **Works from the keyboard**: press `?` on any page to see the keys that work there. `j` and `k` move through PRs and code lines, Enter on a line opens a comment, and `r` shows where a name is used.
-- **New commits?** "Update" redoes only what changed and keeps your progress.
-- **Open in Neovim**: one click opens the PR's diff in your Neovim (diffview.nvim if you have it). On Linux the install command sets this up.
-- **You decide what uses Claude**: "Prepare on its own" in the inbox is set to Nothing by default, so nothing is prepared until you click Prepare.
+1. **Open a PR in the inbox.** Choose **Prepare** to generate a walkthrough. Automatic preparation is off by default.
+2. **Start with the story.** In this example, Maya adds a $12 book to a $38 cart. Follow the calculation from the cart to the shipping rule and back. Click a file and line to open the code.
+3. **Step through the change.** Press `n` or `p` to move forward or back. Click a numbered sentence or its linked code to jump. Example values are worked out from the source. Review Coach does not execute the PR to produce them.
+4. **Compare both versions.** Choose **Side by side** for synchronized panes with colored connectors, or **Unified** for a single column. The browser remembers the layout.
+5. **Trace a function.** Pick a name under **Call stack** and follow possible callers, one at a time. These are source links from a language server. Ctrl+click or Cmd+click a name for references.
+6. **Write your review.** Click a line number to comment, or drag across a range. Choose **Show me** on a coaching question to read the explanation. On your own PR, open **Finish**, check the drafts you want to share and choose **Post selected comments**. Confirm before anything goes to GitHub.
 
-| How it runs, drawn | Steps with side-by-side code |
+[![The shipping threshold highlighted in a side-by-side diff with connecting bands](docs/media/step.png)](docs/media/step.png)
+
+| Follow the code flow | Review all changed files |
 | --- | --- |
-| <a href="docs/media/how-it-runs.png"><img src="docs/media/how-it-runs.png" width="100%" alt="How it runs: five numbered step cards down a colored line, each with a plain sentence, what it passes on, and an Open in Neovim button"></a> | <a href="docs/media/step.png"><img src="docs/media/step.png" width="100%" alt="A step page: steps on the left, side-by-side code in the middle, a note on the right"></a> |
-| **All files & changes** | |
-| <a href="docs/media/all-files.png"><img src="docs/media/all-files.png" width="100%" alt="Every changed file with its line counts, a reviewed checkbox, and its step"></a> | |
+| [![How the cart and shipping rule work together](docs/media/how-it-runs.png)](docs/media/how-it-runs.png) | [![The file list and side-by-side changes](docs/media/all-files.png)](docs/media/all-files.png) |
+
+### Keyboard and editor
+
+- Press `?` to see shortcuts for the current screen. Use `j` and `k` to move through PRs or code lines, Enter to comment on a focused line and `r` to find references.
+- Choose **VS Code**, **Zed** or **Neovim** in the **IDE** dropdown. Press `e` in the reading view to open the change. The browser remembers your choice.
+- For Docker on Linux, the installer registers `review-coach://` links on the host. Install your editor's command (`code`, `zed` or `nvim`) and a supported terminal. VS Code and Zed open the checkout and requested file. Neovim opens the diff with Diffview or Git's diff tool.
 
 ## Everyday commands
 
@@ -71,7 +72,7 @@ You need Node 24 or newer, git, `gh` logged in, and `claude` logged in.
 For exact Ctrl+click in Go and Dart, also install `gopls` and the Dart or Flutter SDK.
 
 ```bash
-git clone https://github.com/oleksii-dukhovenko/review-coach.git && cd review-coach
+git clone --branch story-map https://github.com/oleksii-dukhovenko/review-coach.git && cd review-coach
 npm install && npm run build && npm start     # http://127.0.0.1:4477
 ```
 
@@ -87,8 +88,7 @@ npm install && npm run build && npm start     # http://127.0.0.1:4477
 ### How it works
 
 - Every 5 minutes it asks GitHub through `gh` for review requests and open comments on your PRs.
-- Walkthroughs for review requests and your drafts, and triage for your comments, are prepared ahead, one at a time.
-- Everything else waits until you click "Prepare".
+- The inbox setting **Prepare on its own** controls which PRs are prepared automatically. The queue runs one job at a time.
 - PRs are checked out into `~/.cache/review-coach/worktrees`, never your own clones.
 - Claude runs as `claude -p` with read-only tools (`Read`, `Grep`, `Glob`), no MCP servers, and no hooks.
 - A usage-limit error pauses preparing until you click "Retry now".
@@ -106,20 +106,28 @@ npm install && npm run build && npm start     # http://127.0.0.1:4477
 
 ### Make it yours
 
+Claude receives review context including the PR diff, applicable rules, past review comments and any linked ticket it can read. Check your rules files for sensitive information before connecting them.
+
+- **Your rules, in Docker**: the install command lets the app read `~/.claude/CLAUDE.md`, `~/AGENTS.md`, `~/.config/review-coach/profile.md` and Agent Desk's folder, read-only. It skips missing ones.
+  - Run it again after adding one of these files. After editing one, run `docker compose restart`.
 - **Who you are**: one line, so explanations fit your level.
-  - Docker: `REVIEW_COACH_ABOUT_ME` in `.env`.
-  - Without Docker: `~/.config/review-coach/profile.md`, or `REVIEW_COACH_PROFILE` pointing at a file.
-- **How you like things explained**: sections of `~/AGENTS.md` (`REVIEW_COACH_RULES_FILE`) and `~/.claude/CLAUDE.md` (`REVIEW_COACH_GLOBAL_RULES_FILE`). Missing files are fine.
+  - `REVIEW_COACH_ABOUT_ME` in `.env`.
+  - Or `~/.config/review-coach/profile.md`. Without Docker, `REVIEW_COACH_PROFILE` can point at another file.
+- **How you like things explained, and your code rules**: all of `~/AGENTS.md` (`REVIEW_COACH_RULES_FILE`) and `~/.claude/CLAUDE.md` (`REVIEW_COACH_GLOBAL_RULES_FILE`). Missing files are fine.
+- **Linear tickets**: put `LINEAR_API_KEY` in `.env`. The coach then compares each PR with the ticket in its title or body.
+- **Your past comments**: once a day, the app reads review comments you left on the same owner's PRs. The coach looks for the same kinds of problem.
+- **Agent Desk**: when that app has reviewed the same commit, its comments show beside the code. Add each one to your review or dismiss it.
+  - `REVIEW_COACH_AGENT_DESK_DB`: its database. Default `~/.local/share/agent-desk/agent-desk.db`.
 - **Learned concepts**: `REVIEW_COACH_CONCEPTS_DIR`. Default is the Obsidian folder `Documents/Obsidean/Round 2 POS/Code Reviews/Concepts` if it exists, else `~/.cache/review-coach/concepts`.
 - **Faster first checkouts**: `REVIEW_COACH_PROJECTS_DIR`, a folder with your local clones. Default `~/ROUND_2_PROJECTS`.
 
 ### Settings
 
 - `REVIEW_COACH_PORT`: default `4477`.
-- `REVIEW_COACH_REPOS`: only watch these repos, comma-separated, e.g. `Round2POS/hyperion,Round2POS/crm`. Empty watches all.
+- `REVIEW_COACH_REPOS`: only watch these repos, comma-separated, e.g. `bookshop/store,bookshop/checkout`. Empty watches all.
 - `REVIEW_COACH_DATA_DIR`: where checkouts and the database live. Default `~/.cache/review-coach`.
 - `REVIEW_COACH_MODEL`: Claude model for walkthroughs and questions. Default is your Claude Code default.
-- `REVIEW_COACH_TERMINAL`: terminal for the Neovim button, e.g. `ptyxis`, `kitty`, `alacritty`. Default is the first one installed. With Docker, `.env` does not set it: `review-coach-open` on your computer reads it.
+- `REVIEW_COACH_TERMINAL`: terminal for the editor launcher, e.g. `ptyxis`, `kitty`, `alacritty`. Default is the first one installed. With Docker, `.env` does not set it: `review-coach-open` on your computer reads it.
 - `FLUTTER_ROOT`, `PUB_CACHE`: where Dart packages live. Defaults are `~/flutter` and `~/.pub-cache`.
 - Language servers need `gopls` and `dart` on the service's `PATH`. The TypeScript server ships with this project.
 - Dart checkouts get a generated `.dart_tool/package_config.json` from the lockfile and pub cache, so no network `pub get` is needed.

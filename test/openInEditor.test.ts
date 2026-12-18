@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { diffviewCommand, jumpCommands, neovimCommands, neovimLink } from "../server/openInEditor.ts";
+import { editorArgs, diffviewCommand, jumpCommands, neovimCommands, editorLink } from "../server/openInEditor.ts";
 import type { PullRequest } from "../server/types.ts";
 
 const base = "195af2825a7d4237db0b488087328bddbc93bf81";
@@ -47,17 +47,37 @@ describe("jumpCommands", () => {
   });
 });
 
-describe("neovimLink", () => {
+describe("editorLink", () => {
   const pr = { owner: "acme", repo: "shop", number: 42, baseRef: "feature-x" } as PullRequest;
 
   it("carries the repo, PR, base branch and file, encoded", () => {
-    expect(neovimLink(pr, "routes/[store]/+page.svelte")).toBe(
+    expect(editorLink(pr, "routes/[store]/+page.svelte")).toBe(
       "review-coach://open?repo=acme%2Fshop&pr=42&base=feature-x&file=routes%2F%5Bstore%5D%2F%2Bpage.svelte",
     );
   });
 
+  it("carries the PR's own branch, unless it lives in a fork", () => {
+    const onBranch = { ...pr, headRef: "pos-1/fix tax" };
+    expect(editorLink(onBranch)).toBe("review-coach://open?repo=acme%2Fshop&pr=42&base=feature-x&head=pos-1%2Ffix+tax");
+    expect(editorLink({ ...onBranch, isFromFork: true })).toBe("review-coach://open?repo=acme%2Fshop&pr=42&base=feature-x");
+  });
+
   it("carries the line when there is a file", () => {
-    expect(neovimLink(pr, "src/app.ts", 12)).toBe("review-coach://open?repo=acme%2Fshop&pr=42&base=feature-x&file=src%2Fapp.ts&line=12");
-    expect(neovimLink(pr, undefined, 12)).toBe("review-coach://open?repo=acme%2Fshop&pr=42&base=feature-x");
+    expect(editorLink(pr, "src/app.ts", 12)).toBe("review-coach://open?repo=acme%2Fshop&pr=42&base=feature-x&file=src%2Fapp.ts&line=12");
+    expect(editorLink(pr, undefined, 12)).toBe("review-coach://open?repo=acme%2Fshop&pr=42&base=feature-x");
+  });
+});
+
+describe("desktop editors", () => {
+  const pr = { owner: "demo", repo: "shop", number: 4, baseRef: "main" } as PullRequest;
+  it("passes the choice even for a whole PR", () => {
+    expect(editorLink(pr, undefined, undefined, "zed")).toContain("&editor=zed");
+    expect(editorLink(pr, "x y.ts", 7, "vscode")).toContain("file=x+y.ts&line=7&editor=vscode");
+  });
+  it("keeps a file with spaces in one argument", () => {
+    expect(editorArgs("vscode", "/repo", "x y.ts", 7)).toEqual(["/repo", "--goto", "/repo/x y.ts:7:1"]);
+    expect(editorArgs("zed", "/repo", "x y.ts", 7)).toEqual(["/repo", "/repo/x y.ts:7:1"]);
+    expect(editorArgs("zed", "/repo")).toEqual(["/repo"]);
+    expect(() => editorArgs("vscode", "/repo", "../private")).toThrow();
   });
 });

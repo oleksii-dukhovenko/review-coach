@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { openingAction } from "../web/src/components/StoryMap.tsx";
+import type { EssayStep } from "../web/src/essay/model.ts";
 import { parseUnifiedDiff } from "../server/diff.ts";
 import { actorOf, lanesOf, stepChange, type FlowStep } from "../web/src/flowLanes.ts";
 
@@ -51,5 +53,23 @@ describe("handOffOf", async () => {
   it("hides filler words", () => {
     expect(handOffOf(step({ sends: "nothing" }))).toBe("");
     expect(handOffOf(step({ sends: "job ID" }))).toBe("job ID");
+  });
+});
+
+describe("openingAction", () => {
+  const story = { moment: "When the job starts", flow: [step({ line: 10 }), step({ line: 11 })] };
+  const moment = {
+    action: "A developer starts the deploy.",
+    changes: [{ files: [{ path: "handler.go", figures: [{ lines: HANDLER.hunks[0].lines }] }] }],
+  } as EssayStep;
+
+  it("connects the action to the first changed line after the entry point", () => {
+    expect(openingAction(story, [HANDLER], [moment])).toBe(moment.action);
+  });
+
+  it("keeps the original opening for missing or ambiguous matches", () => {
+    expect(openingAction(story, [HANDLER], [])).toBe(story.moment);
+    expect(openingAction(story, [HANDLER], [moment, { ...moment, action: "A second action." }])).toBe(story.moment);
+    expect(openingAction(story, [], [moment])).toBe(story.moment);
   });
 });

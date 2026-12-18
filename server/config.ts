@@ -36,6 +36,8 @@ export const config = {
   profileFile: process.env.REVIEW_COACH_PROFILE ?? path.join(home, ".config", "review-coach", "profile.md"),
   personalRulesFile: process.env.REVIEW_COACH_RULES_FILE ?? path.join(home, "AGENTS.md"),
   globalRulesFile: process.env.REVIEW_COACH_GLOBAL_RULES_FILE ?? path.join(home, ".claude", "CLAUDE.md"),
+  // - Agent Desk, the local app that drafts reviews; see README "Make it yours".
+  agentDeskDbFile: process.env.REVIEW_COACH_AGENT_DESK_DB ?? path.join(home, ".local", "share", "agent-desk", "agent-desk.db"),
   flutterRoot: process.env.FLUTTER_ROOT ?? path.join(home, "flutter"),
   pubCacheDir: process.env.PUB_CACHE ?? path.join(home, ".pub-cache"),
   webDistDir: path.join(import.meta.dirname, "..", "web", "dist"),

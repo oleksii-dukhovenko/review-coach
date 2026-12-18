@@ -5,9 +5,43 @@ export type SplitRow = { left?: DiffLine; right?: DiffLine };
 
 export type SplitItem = { kind: "pair"; row: SplitRow } | FoldedRun;
 
+function words(line: DiffLine): Set<string> {
+  return new Set(line.text.slice(0, 500).match(/[\w$]+/g));
+}
+
+function pairScore(left: Set<string>, right: Set<string>): number {
+  let common = 0;
+  for (const word of left) if (right.has(word)) common++;
+  return 1 + 8 * common / Math.max(1, left.size + right.size);
+}
+
 function pairChangeRun(deleted: DiffLine[], added: DiffLine[]): SplitRow[] {
-  const rowCount = Math.max(deleted.length, added.length);
-  return Array.from({ length: rowCount }, (_unused, rowIndex) => ({ left: deleted[rowIndex], right: added[rowIndex] }));
+  const m = deleted.length;
+  const n = added.length;
+  if (!m || !n || m * n > 4096) {
+    return Array.from({ length: Math.max(m, n) }, (_, i) => ({ left: deleted[i], right: added[i] }));
+  }
+  const before = deleted.map(words);
+  const after = added.map(words);
+  const scores = Array.from({ length: m + 1 }, () => new Float64Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      const pair = scores[i + 1][j + 1] + pairScore(before[i], after[j]);
+      scores[i][j] = Math.max(pair, scores[i + 1][j], scores[i][j + 1]);
+    }
+  }
+  const rows: SplitRow[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    const pair = scores[i + 1][j + 1] + pairScore(before[i], after[j]);
+    if (scores[i][j] === pair) rows.push({ left: deleted[i++], right: added[j++] });
+    else if (scores[i][j] === scores[i + 1][j]) rows.push({ left: deleted[i++] });
+    else rows.push({ right: added[j++] });
+  }
+  while (i < m) rows.push({ left: deleted[i++] });
+  while (j < n) rows.push({ right: added[j++] });
+  return rows;
 }
 
 /** Unchanged lines sit on both sides; a deleted run faces the added run after it. */
@@ -35,12 +69,14 @@ export function toSplitRows(lines: DiffLine[]): SplitRow[] {
   return rows;
 }
 
-function asPairs(lines: DiffLine[]): SplitItem[] {
-  return toSplitRows(lines).map((row) => ({ kind: "pair", row }));
+/** One line per row: deleted lines on the old side, the rest on the new side. */
+export function toUnifiedRows(lines: DiffLine[]): SplitRow[] {
+  return lines.map((line) => (line.kind === "del" ? { left: line } : { right: line }));
 }
 
-/** Folded rows as side-by-side pairs; opened folds join the lines around them. */
-export function splitShownRows(rows: ShownRow[], openFolds: Set<string>): SplitItem[] {
+/** Folded rows as rows of code; opened folds join the lines around them. */
+export function splitShownRows(rows: ShownRow[], openFolds: Set<string>, toRows = toSplitRows): SplitItem[] {
+  const asPairs = (lines: DiffLine[]): SplitItem[] => toRows(lines).map((row) => ({ kind: "pair", row }));
   const items: SplitItem[] = [];
   let run: DiffLine[] = [];
   for (const row of rows) {

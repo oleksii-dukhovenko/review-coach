@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { parseUnifiedDiff } from "../server/diff.ts";
 import type { DiffFile, DiffLine } from "../server/types.ts";
 import type { Guide, WalkthroughData } from "../web/src/api.ts";
-import { attentionItems, buildSteps, firstShownLine, foldRows, isLineInRange, rangeLabel, rangeOf, startHereOf, whereItFits } from "../web/src/essay/model.ts";
+import { attentionItems, firstShownLine, foldRows, isLineInRange, rangeLabel, rangeOf, startHereOf } from "../web/src/essay/model.ts";
+import { buildSteps } from "../web/src/essay/storySteps.ts";
 
 function fileFrom(patch: string, tag: DiffFile["tag"] = "normal"): DiffFile {
   return { ...parseUnifiedDiff(patch)[0], tag, tagReason: "" };
@@ -51,44 +52,18 @@ const data: WalkthroughData = {
   removed: [],
 };
 
+const moment = { who: "Cashier", action: "A cashier taps Pay.", before: "No tax.", now: "Tax is added.", role: "core" as const };
+
 const guide: Guide = {
-  overview: "o",
-  chapters: [
-    { title: "Tax", whyHere: "", oneLiner: "Adds tax", role: "core", summary: "s", files: [{ file: "order.go", whatChanged: "w" }] },
-    { title: "Deps", whyHere: "", oneLiner: "Bumps a lib", role: "supporting", summary: "s", files: [{ file: "go.sum", whatChanged: "w" }] },
-  ],
+  headline: "A cashier charges the right tax",
+  moments: [{
+    ...moment, title: "Cashier taps Pay",
+    changes: [{ title: "The order adds tax", text: "", steps: [], pieces: [{ file: "order.go", firstLine: 1, lastLine: 14, side: "RIGHT" }] }],
+  }],
 };
 
-describe("buildSteps", () => {
-  const steps = buildSteps(data, guide);
-
-  it("makes one step per guide chapter, with figures numbered by step", () => {
-    expect(steps.map((step) => step.title)).toEqual(["Tax", "Deps"]);
-    expect(steps[0].files[0].figures.map((figure) => figure.number)).toEqual(["1.1"]);
-  });
-
-  it("puts each question after the figure that shows its line", () => {
-    expect(steps[0].files[0].figures[0].questionsAfter.map((placed) => placed.id)).toEqual(["q1"]);
-    expect(steps[0].files[0].looseQuestions).toEqual([]);
-  });
-
-  it("numbers notes as footnotes and counts problems", () => {
-    expect(steps[0].files[0].footnotes.map((footnote) => footnote.number)).toEqual([1]);
-    expect(steps[0].problemCount).toBe(1);
-  });
-
-  it("leaves skim files out of the time estimate", () => {
-    expect(steps[1].minutes).toBe(1);
-    expect(steps[1].files[0].isSkim).toBe(true);
-  });
-
-  it("falls back to one step per tour stop, plus leftovers, without a guide", () => {
-    expect(buildSteps(data, null).map((step) => step.title)).toEqual(["order.go", "Everything else"]);
-  });
-});
-
 describe("foldRows", () => {
-  const figure = buildSteps(data, guide)[0].files[0].figures[0];
+  const figure = buildSteps(data, guide)[0].changes[0].files[0].figures[0];
 
   it("folds a long run of unchanged lines, keeping two on each side", () => {
     const rows = foldRows(figure, () => false);
@@ -105,7 +80,7 @@ describe("foldRows", () => {
 describe("attentionItems", () => {
   it("ranks real problems first and ends with the low-risk step", () => {
     const items = attentionItems(buildSteps(data, guide), data.walkthrough.hardIdeas);
-    expect(items.map((item) => [item.title, item.risk])).toEqual([["Tax", "problem"], ["Rates are floats", "hard"], ["Deps is low-risk", "low"]]);
+    expect(items.map((item) => [item.title, item.risk])).toEqual([["Cashier taps Pay", "problem"], ["Rates are floats", "hard"], ["Everything else is low-risk", "low"]]);
   });
 });
 
@@ -137,27 +112,5 @@ describe("startHereOf", () => {
 
   it("borrows from the story when the walkthrough is older", () => {
     expect(startHereOf({ ...story, after: "a" })).toEqual({ problem: "n", fix: "t", howYouNotice: "a" });
-  });
-});
-
-describe("whereItFits", () => {
-  const flowStep = { actor: "Checkout", label: "Adds tax.", layer: "logic" as const, file: "order.go", line: 12, explanation: "", sends: "", sendsExplained: "", inPlainWords: "" };
-  const withFlow: WalkthroughData = { ...data, walkthrough: { ...data.walkthrough, flow: [flowStep, { ...flowStep, file: "pay.go" }] } };
-
-  it("names the flow step this step covers", () => {
-    const [taxStep] = buildSteps(withFlow, guide);
-    expect(whereItFits(taxStep, withFlow.walkthrough.flow)).toBe(
-      'This is the heart of the change. In "How it runs" this is step 1 of 2 (Checkout: Adds tax).',
-    );
-  });
-
-  it("uses the guide's own reason when it has one", () => {
-    const [taxStep] = buildSteps(withFlow, { ...guide, chapters: [{ ...guide.chapters[0], whyHere: "The story starts here." }, guide.chapters[1]] });
-    expect(whereItFits(taxStep, withFlow.walkthrough.flow)).toBe("The story starts here.");
-  });
-
-  it("falls back to the step's role", () => {
-    const [, depsStep] = buildSteps(withFlow, guide);
-    expect(whereItFits(depsStep, withFlow.walkthrough.flow)).toBe("This is supporting work: types, tests or settings.");
   });
 });

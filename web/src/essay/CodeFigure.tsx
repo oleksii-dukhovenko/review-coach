@@ -1,26 +1,31 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import type { DiffFile, DiffLine } from "../api.ts";
 import { linesInSpan, spanBetween, type LinePoint, type LineSpan } from "../../../server/anchors.ts";
 import { commentFlags } from "../components/commentLines.ts";
 import { isPeekClick, lineRefOf } from "../components/lineClicks.ts";
-import { languageForFile, renderCodeLine } from "../components/highlight.ts";
+import { diffLayout } from "../preferences.ts";
+import { languageForFile, renderCodeLine, renderComparison } from "../components/highlight.ts";
 import { Icon } from "../components/Icon.tsx";
-import { OpenInNeovim } from "../components/OpenInNeovim.tsx";
+import { OpenInEditor } from "../components/OpenInEditor.tsx";
 import { PeekReferences } from "../components/PeekReferences.tsx";
 import { identifiersOn, wordAtClick, type ClickedWord } from "../components/wordAtPoint.ts";
 import { WordPicker } from "../components/WordPicker.tsx";
 import { focusQuietly, useKeys, type KeyHandler } from "../keys.ts";
 import type { PlacedComment } from "../placeComments.ts";
+import { isNoteAt, type AgentDeskNote } from "./agentDesk.ts";
+import { AgentDeskNoteList } from "./AgentDeskNoteBlock.tsx";
+import { StepContext, stepForLine, type StepFocus } from "./ChangeSteps.tsx";
+import { DiffGutter } from "./DiffGutter.tsx";
 import { Composer } from "./Composer.tsx";
 import { focusedLineCell, focusLine, hasLineOnSide, lineCells, linePointOf, moveLineFocus, type CellSide, type LineMove } from "./lineCursor.ts";
 import {
-  anchorLine, firstShownLine, foldRows, isLineAt, isLineInRange, rangeOf,
+  anchorLine, foldRows, isLineAt, isLineInRange, rangeOf,
   type Figure, type FoldedRun, type Footnote, type QuestionData, type ShownRow,
 } from "./model.ts";
 import { QuestionBlock } from "./QuestionBlock.tsx";
 import { afterRender, type ReviewSession } from "./session.ts";
-import { splitShownRows, type SplitItem, type SplitRow } from "./splitRows.ts";
+import { splitShownRows, toSplitRows, toUnifiedRows, type SplitItem, type SplitRow } from "./splitRows.ts";
 
 // - Notes in the margin, and the one under the mouse.
 export type FigureNotes = { footnotes: Footnote[]; hovered: number | null; onHover: (number: number | null) => void };
@@ -30,16 +35,15 @@ type FigureProps = {
   diff: DiffFile;
   session: ReviewSession;
   notes?: FigureNotes;
+  stepFocus?: StepFocus;
   // - Questions open under the lines they ask about.
   showsQuestions?: boolean;
+  // - split: old beside new. unified: one column, deleted lines above added ones.
+  layout?: "split" | "unified";
 };
 
 function footnoteCovering(line: DiffLine, props: FigureProps): number | undefined {
   return props.notes?.footnotes.find((footnote) => isLineInRange(line, rangeOf(footnote.note)))?.number;
-}
-
-function footnoteStartingAt(line: DiffLine, props: FigureProps): number | undefined {
-  return props.notes?.footnotes.find((footnote) => firstShownLine(props.figure.lines, rangeOf(footnote.note)) === line)?.number;
 }
 
 function isAskedAbout(line: DiffLine, props: FigureProps): boolean {
@@ -48,6 +52,10 @@ function isAskedAbout(line: DiffLine, props: FigureProps): boolean {
 
 function questionsBelow(line: DiffLine, props: FigureProps): QuestionData[] {
   return props.showsQuestions ? props.figure.questionsAfter.filter((question) => isLineAt(line, anchorLine(question))) : [];
+}
+
+function agentDeskNotesBelow(line: DiffLine, props: FigureProps): AgentDeskNote[] {
+  return props.session.agentDeskNotes.filter((note) => isNoteAt(note, props.figure.file, line));
 }
 
 function lineKey(point: LinePoint): string {
@@ -120,6 +128,12 @@ function halfClassOf(line: DiffLine, marks: LineMarks): string {
   if (footnote !== undefined && footnote === marks.props.notes?.hovered) classes.push("is-hovered");
   if (isAskedAbout(line, marks.props)) classes.push("is-asked");
   if (marks.drafts.has(lineKey(lineRefOf(line)))) classes.push("has-draft");
+  const focus = marks.props.stepFocus;
+  if (focus) {
+    const lines = focus.steps[focus.index].lines;
+    classes.push(lines.has(line) ? "is-step-line" : "is-step-muted");
+    if (lines.keys().next().value === line) classes.push("is-step-primary");
+  }
   if (marks.pickedLines.has(line)) classes.push("is-picked");
   return classes.join(" ");
 }
@@ -133,17 +147,27 @@ function isTabStop(line: DiffLine, side: HalfSide, marks: LineMarks): boolean {
 }
 
 /** One side of a row: gutter, line number, code. */
-function HalfLine({ line, side, marks }: { line: DiffLine | undefined; side: HalfSide; marks: LineMarks }) {
+function HalfLine({ line, side, marks, other }: { other?: DiffLine; line: DiffLine | undefined; side: HalfSide; marks: LineMarks }) {
   if (!line) return <div className="fig-half is-empty" />;
   const { props, picking } = marks;
   const point = lineRefOf(line);
+  const focus = props.stepFocus;
+  const step = focus && stepForLine(focus, line);
+  const expression = focus?.steps[focus.index].lines.get(line);
+  const language = languageForFile(props.figure.file);
+  const comment = marks.commentOf.get(line) ?? false;
+  const html = other && other !== line && !expression
+    ? renderComparison(line.text, other.text, language, comment)
+    : renderCodeLine(line.text, language, comment, expression);
   const clickCode = (event: React.MouseEvent<HTMLElement>) => {
     if (isPeekClick(event)) {
       const clicked = wordAtClick(event, line.text);
       if (clicked) props.session.setPeek({ file: props.figure.file, ...clicked, ...point });
       return;
     }
-    if (!hasSelectedText()) marks.openComposer(point);
+    if (hasSelectedText()) return;
+    if (focus && step !== undefined) focus.select(step);
+    else marks.openComposer(point);
   };
   const startPick = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -156,8 +180,8 @@ function HalfLine({ line, side, marks }: { line: DiffLine | undefined; side: Hal
         {marks.drafts.has(lineKey(point)) ? <Icon name="message" size={15} /> : null}
       </span>
       <span className="fig-number" onMouseDown={startPick}>{numberOn(line, side)}</span>
-      <span className="code" onClick={clickCode} data-file={props.figure.file} data-line={point.line} data-side={point.side}
-        dangerouslySetInnerHTML={{ __html: renderCodeLine(line.text, languageForFile(props.figure.file), marks.commentOf.get(line) ?? false) || " " }} />
+      <span className="code" onClick={clickCode} title={step === undefined ? undefined : `Show step ${step + 1}. Click the line number to comment.`} data-file={props.figure.file} data-line={point.line} data-side={point.side}
+        dangerouslySetInnerHTML={{ __html: html || " " }} />
     </div>
   );
 }
@@ -170,18 +194,22 @@ function firstFound(row: SplitRow, find: (line: DiffLine) => number | undefined)
   return linesOf(row).map(find).find((footnote) => footnote !== undefined);
 }
 
-/** Old code on the left, new code on the right. */
+/** One column has no empty halves. */
+function showsHalf(line: DiffLine | undefined, props: FigureProps): boolean {
+  return line !== undefined || props.layout !== "unified";
+}
+
+/** A row of code and what opens under it. */
 function SplitRowView({ row, marks }: { row: SplitRow; marks: LineMarks }) {
   const { props } = marks;
   const footnote = firstFound(row, (line) => footnoteCovering(line, props));
-  const startingNote = firstFound(row, (line) => footnoteStartingAt(line, props));
   const hoverNote = (number: number | null) => footnote !== undefined && props.notes?.onHover(number);
   return (
     <>
-      <div className="fig-row" id={startingNote !== undefined ? noteRowId(stepIndexOf(props.figure), startingNote) : undefined}
+      <div className="fig-row" data-change={row.left?.kind === "del" || row.right?.kind === "add" ? "" : undefined}
         onMouseOver={() => hoverNote(footnote!)} onMouseOut={() => hoverNote(null)}>
-        <HalfLine line={row.left} side="left" marks={marks} />
-        <HalfLine line={row.right} side="right" marks={marks} />
+        {showsHalf(row.left, props) ? <HalfLine line={row.left} other={row.right} side="left" marks={marks} /> : null}
+        {showsHalf(row.right, props) ? <HalfLine line={row.right} other={row.left} side="right" marks={marks} /> : null}
       </div>
       {linesOf(row).map((line) => <BelowRow key={lineKey(lineRefOf(line))} line={line} marks={marks} />)}
     </>
@@ -197,15 +225,6 @@ function FoldRow({ count, reason, onOpen }: { count: number; reason: keyof typeo
       <span>{count} {FOLD_WORD[reason]}line{count === 1 ? "" : "s"} folded — show</span>
     </button>
   );
-}
-
-/** The row a sidenote lines up with. */
-export function noteRowId(stepIndex: number, footnote: number): string {
-  return `fnrow-${stepIndex}-${footnote}`;
-}
-
-function stepIndexOf(figure: Figure): number {
-  return Number(figure.number.split(".")[0]) - 1;
 }
 
 /** Closing the name list or the uses panel puts focus back on the line. */
@@ -237,18 +256,20 @@ function BelowRow({ line, marks }: { line: DiffLine; marks: LineMarks }) {
   const isComposerHere = session.composer?.file === figure.file && isLineAt(line, session.composer);
   const isPeekHere = session.peek?.file === figure.file && isLineAt(line, session.peek);
   const isWordListHere = marks.keyPicks.wordsAt === line;
+  const agentDeskNotes = agentDeskNotesBelow(line, marks.props);
   return (
     <>
       {isWordListHere ? (
         <div className="fig-below"><WordPicker words={identifiersOn(line.text)} onPick={actions.pickWord} onClose={actions.closeWords} /></div>
       ) : null}
       {isPeekHere ? (
-        <div className="fig-below"><PeekReferences key={`${session.peek!.word}:${session.peek!.column}`} route={session.route} query={session.peek!}
+        <div className="fig-below"><PeekReferences key={`${session.peek!.word}:${session.peek!.column}:${session.peek!.panel}`} startWithCalls={session.peek?.panel === "calls"} route={session.route} query={session.peek!}
           onClose={actions.closePeek} onJump={session.jumpToReference} /></div>
       ) : null}
       {isComposerHere ? (
         <Composer key={lineKey(point)} session={session} target={session.composer!} draftId={draft?.id} initialText={draft?.body ?? ""} />
       ) : null}
+      {agentDeskNotes.length > 0 ? <div className="fig-question"><AgentDeskNoteList session={session} notes={agentDeskNotes} /></div> : null}
       {questionsBelow(line, marks.props).map((question) => (
         <div key={question.id} className="fig-question"><QuestionBlock session={session} file={figure.file} question={question} /></div>
       ))}
@@ -261,7 +282,9 @@ function isPinnedBy(props: FigureProps, drafts: Map<string, PlacedComment>) {
     const point = lineRefOf(line);
     const isOpenHere = props.session.composer?.file === props.figure.file && isLineAt(line, props.session.composer);
     const isAsked = props.figure.questionsAfter.some((question) => isLineInRange(line, rangeOf(question)));
-    return footnoteCovering(line, props) !== undefined || drafts.has(lineKey(point)) || isOpenHere || isAsked;
+    if (props.session.peek?.file === props.figure.file && isLineAt(line, props.session.peek)) return true;
+    if (props.stepFocus?.steps.some((step) => step.lines.has(line))) return true;
+    return footnoteCovering(line, props) !== undefined || drafts.has(lineKey(point)) || isOpenHere || isAsked || agentDeskNotesBelow(line, props).length > 0;
   };
 }
 
@@ -433,7 +456,7 @@ function useFigureKeys(props: FigureProps, parts: FigureKeyParts): void {
 function shownItems(props: FigureProps, marks: LineMarks, isFull: boolean, openFolds: Set<string>): SplitItem[] {
   const { figure } = props;
   const rows: ShownRow[] = isFull ? figure.lines.map((line) => ({ kind: "line", line })) : foldRows(figure, isPinnedBy(props, marks.drafts));
-  return splitShownRows(rows, openFolds);
+  return splitShownRows(rows, openFolds, props.layout === "unified" ? toUnifiedRows : toSplitRows);
 }
 
 /** True when focus moves to an element outside this one. */
@@ -442,8 +465,79 @@ function isFocusMovingOut(event: React.FocusEvent<HTMLElement>): boolean {
   return nextFocus instanceof Node && !event.currentTarget.contains(nextFocus);
 }
 
-/** A slice of the diff as a numbered figure: click a line to comment, Ctrl+click a name to see its uses. */
-export function CodeFigure(props: FigureProps) {
+/** The first changed line in the new file, else the first line. */
+function firstChangedLine(figure: Figure): number {
+  return figure.lines.find((line) => line.kind === "add")?.newLine ?? figure.firstLine;
+}
+
+type CaptionProps = { props: FigureProps; hasFolds: boolean; isFull: boolean; toggleFull: () => void };
+
+function FoldToggle({ hasFolds, isFull, toggleFull }: CaptionProps) {
+  if (!hasFolds && !isFull) return null;
+  return <button className="text-link" onClick={toggleFull}>{isFull ? "Fold again" : "Show folded lines"}</button>;
+}
+
+function callTargets(figure: Figure) {
+  if (!/\.(go|dart|[mc]?[jt]sx?)$/i.test(figure.file)) return [];
+  const comments = commentFlags(figure.lines.map((line) => line.text), figure.file);
+  const targets = [];
+  for (const [index, line] of figure.lines.entries()) {
+    if (!line.newLine || comments[index]) continue;
+    for (const match of line.text.matchAll(/[a-zA-Z_$][\w$]*(?=\s*\()/g)) {
+      if (/^(if|for|while|switch|catch|func|function|return|assert)$/.test(match[0])) continue;
+      targets.push({ word: match[0], column: match.index, line: line.newLine });
+    }
+  }
+  return targets;
+}
+
+function CallPicker({ figure, session }: FigureProps) {
+  const targets = useMemo(() => callTargets(figure), [figure]);
+  if (!targets.length) return null;
+  const open = (index: number) => {
+    const target = targets[index];
+    if (!target) return;
+    session.setPeek({ ...target, file: figure.file, side: "RIGHT", panel: "calls" });
+    afterRender(() => document.getElementById(figure.id)?.querySelector(".peek")?.scrollIntoView({ block: "center" }));
+  };
+  return (
+    <select className="diff-picker" aria-label="Call stack" value="" onChange={(event) => open(Number(event.target.value))}>
+      <option value="" disabled>Call stack</option>
+      {targets.map((target, index) => (
+        <option key={index} value={index}>{target.word} · {target.line}</option>
+      ))}
+    </select>
+  );
+}
+
+function FileBar(caption: CaptionProps) {
+  const { figure, session } = caption.props;
+  const focus = caption.props.stepFocus;
+  const current = focus && [...focus.steps[focus.index].lines.keys()].find((line) => line.newLine && figure.lines.includes(line));
+  const line = current?.newLine ?? firstChangedLine(figure);
+  return (
+    <div className="file-bar">
+      <span className="file-bar-name mono" title={figure.file}>{figure.file.split("/").slice(-2).join("/")}</span>
+      <span className="muted">{captionRange(figure)}</span>
+      <span className="fig-links">
+        <select className="diff-picker" aria-label="Diff layout" value={caption.props.layout}
+          onChange={(event) => diffLayout.select(event.target.value)}>
+          <option value="split">Side by side</option>
+          <option value="unified">Unified</option>
+        </select>
+        <CallPicker {...caption.props} />
+        <FoldToggle {...caption} />
+        <button className="text-link" onClick={() => session.viewer.open({ file: figure.file, line })}>Whole file</button>
+        <OpenInEditor route={session.route} file={figure.file} line={line} className={current ? "text-link open-in-editor active-line" : "text-link open-in-editor"} fullLabel />
+      </span>
+    </div>
+  );
+}
+
+// - Ctrl+click a name to see its uses.
+export function CodeFigure(input: FigureProps) {
+  const focus = useContext(StepContext);
+  const props = { ...input, layout: diffLayout.useValue(), stepFocus: focus };
   const { figure } = props;
   const body = useRef<HTMLDivElement>(null);
   const [isFull, setIsFull] = useState(false);
@@ -453,26 +547,23 @@ export function CodeFigure(props: FigureProps) {
   const figureMarks = useFigureMarks(props, keyPicks);
   const items = shownItems(props, figureMarks, isFull, folds.openFolds);
   const marks: LineMarks = { ...figureMarks, tabStop: firstHalfOf(items) };
-  const hasFolds = items.some((item) => item.kind === "fold");
   useFigureKeys(props, { body, keyPicks, toggleFull });
   // - J/K picks drop when focus leaves the figure.
   const dropPicksOnLeave = (event: React.FocusEvent<HTMLDivElement>) => {
     if (isFocusMovingOut(event)) keyPicks.setKeyRange(null);
   };
+  const isUnified = props.layout === "unified";
+  const caption: CaptionProps = { props, hasFolds: items.some((item) => item.kind === "fold"), isFull, toggleFull };
   return (
-    <figure className="code-figure" id={figure.id}>
+    <figure className={`code-figure ${isUnified ? "is-unified" : "is-split"}`} id={figure.id}>
+      <FileBar {...caption} />
+      {!isUnified ? <div className="diff-sides"><span>Before</span><span>After</span></div> : null}
       <div className="fig-body" ref={body} onBlur={dropPicksOnLeave}>
+        {isUnified ? null : <DiffGutter />}
         {items.map((item) => (isPair(item)
           ? <SplitRowView key={rowKey(item.row)} row={item.row} marks={marks} />
           : <FoldRow key={item.id} count={item.lines.length} reason={item.reason} onOpen={() => folds.openFold(item)} />))}
       </div>
-      <figcaption>
-        <span>{figure.number ? `Fig. ${figure.number} — ` : ""}{figure.file.split("/").at(-1)}, {captionRange(figure)}{hasFolds ? " (some lines folded)" : ""} · old on the left, new on the right · click a line or press Enter on it to comment; r shows where a name is used</span>
-        <span className="fig-links">
-          <OpenInNeovim route={props.session.route} file={figure.file} className="text-link" label="Neovim" />
-          <button className="text-link" onClick={toggleFull}>{isFull ? "Fold again" : "Open full diff"}</button>
-        </span>
-      </figcaption>
     </figure>
   );
 }

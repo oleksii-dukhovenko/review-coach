@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { api, type PrRoute, type Reference, type ReferenceQuery, type ReferenceSearch, type Snippet } from "../api.ts";
+import { CallStack } from "./CallStack.tsx";
 import { commentFlags } from "./commentLines.ts";
 import { languageForFile, renderCodeLine } from "./highlight.ts";
 import { Icon } from "./Icon.tsx";
@@ -8,6 +9,7 @@ import { Icon } from "./Icon.tsx";
 type PeekProps = {
   route: PrRoute;
   query: ReferenceQuery;
+  startWithCalls?: boolean;
   onClose: () => void;
   onJump: (reference: Reference) => void;
   // - Button text; by default it says where the jump lands.
@@ -244,7 +246,8 @@ function PrecisionChip({ search }: { search: ReferenceSearch }) {
 }
 
 /** VS Code-style peek: preview on the left, places on the right. */
-export function PeekReferences({ route, query, onClose, onJump, goLabel }: PeekProps) {
+export function PeekReferences({ route, query, onClose, onJump, goLabel, startWithCalls }: PeekProps) {
+  const [showCalls, setShowCalls] = useState(startWithCalls ?? false);
   const [search, setSearch] = useState<ReferenceSearch>();
   const [error, setError] = useState<string>();
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -252,14 +255,20 @@ export function PeekReferences({ route, query, onClose, onJump, goLabel }: PeekP
 
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
+    if (showCalls) return;
+    setSearch(undefined);
+    setError(undefined);
+    let active = true;
     api.references(route, query).then(
       (found) => {
+        if (!active) return;
         setSearch(found);
         setSelectedIndex(startingIndex(inDisplayOrder(sectionsOf(found.references, query.file)), query));
       },
-      (searchError: Error) => setError(searchError.message),
+      (searchError: Error) => { if (active) setError(searchError.message); },
     );
-  }, [query.word, query.file, query.line, query.column]);
+    return () => { active = false; };
+  }, [query.word, query.file, query.line, query.column, showCalls]);
 
   const sections = search ? sectionsOf(search.references, query.file) : [];
   const orderedReferences = inDisplayOrder(sections);
@@ -269,6 +278,7 @@ export function PeekReferences({ route, query, onClose, onJump, goLabel }: PeekP
   const moveSelection = (step: number) => setSelectedIndex((current) => clampedIndex(current + step, orderedReferences.length));
 
   const handleKey = (event: KeyboardEvent) => {
+    if (showCalls && event.key !== "Escape") return;
     if (hasCommandKey(event) || isEnterOnButton(event)) return;
     const jumpToSelected = () => selected && onJump(selected);
     const step = STEP_OF_KEY[event.key];
@@ -285,21 +295,30 @@ export function PeekReferences({ route, query, onClose, onJump, goLabel }: PeekP
       <div className="peek-header">
         <span className="peek-title">
           <strong className="mono">{query.word}</strong>
-          <span className="muted">{search ? countText(search) : "Finding where this is used..."}</span>
-          {search ? <PrecisionChip search={search} /> : null}
+          {query.side === "RIGHT" ? (
+            <button className="text-link" aria-pressed={showCalls} onClick={() => setShowCalls(!showCalls)}>
+              {showCalls ? "References" : "Call stack"}
+            </button>
+          ) : null}
+          {!showCalls ? <span className="muted">{search ? countText(search) : "Finding where this is used..."}</span> : null}
+          {!showCalls && search ? <PrecisionChip search={search} /> : null}
         </span>
-        <span className="muted small">↑↓ or j k move · Enter go · Esc close <button className="peek-close" onClick={onClose} aria-label="Close"><Icon name="x" /></button></span>
+        <span className="muted small">{!showCalls ? "↑↓ or j k move · Enter go · " : ""}Esc close <button className="peek-close" onClick={onClose} aria-label="Close"><Icon name="x" /></button></span>
       </div>
-      {search?.note ? <div className="peek-note small">{search.note}</div> : null}
-      {error ? <div className="banner error" style={{ margin: 8 }}>{error}</div> : null}
-      {search && search.total === 0 ? <div className="muted small" style={{ padding: 10 }}>No uses found in this PR's code.</div> : null}
-      {search && search.total > 0 ? (
-        <div className="peek-body">
-          <Preview snippet={snippet} selected={selected} goLabel={goLabel} onJump={onJump} />
-          <ReferenceList sections={sections} word={query.word} selected={selected}
-            onSelect={(reference) => setSelectedIndex(orderedReferences.indexOf(reference))} onJump={onJump} />
-        </div>
-      ) : null}
+      {showCalls ? <CallStack route={route} query={query} onJump={onJump} /> : (
+        <>
+          {search?.note ? <div className="peek-note small">{search.note}</div> : null}
+          {error ? <div className="banner error" style={{ margin: 8 }}>{error}</div> : null}
+          {search && search.total === 0 ? <div className="muted small" style={{ padding: 10 }}>No uses found in this PR's code.</div> : null}
+          {search && search.total > 0 ? (
+            <div className="peek-body">
+              <Preview snippet={snippet} selected={selected} goLabel={goLabel} onJump={onJump} />
+              <ReferenceList sections={sections} word={query.word} selected={selected}
+                onSelect={(reference) => setSelectedIndex(orderedReferences.indexOf(reference))} onJump={onJump} />
+            </div>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

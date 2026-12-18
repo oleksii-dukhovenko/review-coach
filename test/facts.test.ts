@@ -11,7 +11,6 @@ import { isLineInDiff, parseUnifiedDiff } from "../server/diff.ts";
 import { tagFile, tagFiles } from "../server/fileTags.ts";
 import { checkProof, lineCounterFor } from "../server/proofCheck.ts";
 import { findRemovedDeclarations, traceRemovedCode } from "../server/removedCode.ts";
-import { extractSection } from "../server/rules.ts";
 
 const SAMPLE_PATCH = `diff --git a/server/order.go b/server/order.go
 index 111..222 100644
@@ -156,11 +155,6 @@ describe("small helpers", () => {
   it("reads owner and repo from remote URLs", () => {
     expect(slugFromRemoteUrl("git@github.com:Round2POS/crm.git")).toBe("round2pos/crm");
     expect(slugFromRemoteUrl("https://github.com/Round2POS/device-manager")).toBe("round2pos/device-manager");
-  });
-
-  it("extracts one markdown section", () => {
-    const markdown = "# One\na\n# Two — rule\nb\nc\n# Three\nd";
-    expect(extractSection(markdown, "# Two")).toBe("# Two — rule\nb\nc");
   });
 
   it("keeps slashes out of note names", () => {

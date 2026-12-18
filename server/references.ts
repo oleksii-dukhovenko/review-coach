@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ensureCheckout, worktreePath } from "./checkout.ts";
 import { getJob } from "./db.ts";
@@ -229,4 +229,49 @@ export function warmUpForPr(pr: PullRequest): void {
   const worktree = worktreePath(pr);
   if (!fs.existsSync(worktree)) return;
   warmUpServers(worktree, prDiffFiles(pr).map((file) => file.path));
+}
+
+type CallItem = { name: string; uri: string; selectionRange: LspLocation["range"] };
+type IncomingCall = { from: CallItem; fromRanges: LspLocation["range"][] };
+export type CallFrame = { name: string; definition: Located; site: Reference };
+export type CallSearch = { target: CallFrame; callers: CallFrame[]; total: number; engine: string };
+
+function callLocation(item: CallItem, root: string) {
+  return locatedInCheckout({ uri: item.uri, range: item.selectionRange }, root);
+}
+
+export async function findCallers(pr: PullRequest, query: ReferenceQuery): Promise<CallSearch> {
+  const language = languageForFile(query.file);
+  if (query.side === "LEFT" || !language) throw new Error("Choose a function in the current Go, Dart, JS or TS code.");
+  const root = await openCheckout(pr);
+  const file = resolveInside(root, query.file);
+  if (!fs.realpathSync(file).startsWith(fs.realpathSync(root) + path.sep)) throw new Error("File outside checkout");
+  const client = await serverFor(root, language);
+  client.openFile(file, language.languageIdFor(path.extname(file)));
+  const params = { textDocument: { uri: pathToFileURL(file).href }, position: { line: query.line - 1, character: query.column } };
+  const items = await client.request("textDocument/prepareCallHierarchy", params, LANGUAGE_SERVER_TIMEOUT_MS) as CallItem[] | null;
+  const item = items?.[0];
+  const definition = item && callLocation(item, root);
+  if (!item || !definition) throw new Error("No function found here. Try the function name at its definition.");
+  const calls = await client.request("callHierarchy/incomingCalls", { item }, LANGUAGE_SERVER_TIMEOUT_MS) as IncomingCall[] | null;
+  const page = pageLinesByFile(pr);
+  const cache = new Map<string, string[]>();
+  const reference = (location: Located, isDefinition: boolean) =>
+    withPrContext(withLineText(root, location, cache), isDefinition, page);
+  const target = { name: item.name, definition, site: reference(definition, true) };
+  const callers: CallFrame[] = [];
+  let total = 0;
+  for (const { from, fromRanges } of calls ?? []) {
+    const caller = callLocation(from, root);
+    if (!caller) continue;
+    for (const range of fromRanges) {
+      const site = locatedInCheckout({ uri: from.uri, range }, root);
+      if (!site) continue;
+      total++;
+      if (callers.length < MAX_REFERENCES) callers.push({ name: from.name, definition: caller, site: reference(site, false) });
+    }
+  }
+  const rank = ({ site }: CallFrame) => site.file === query.file && site.line === query.line ? 0 : site.isChangedInPr ? 1 : 2;
+  callers.sort((a, b) => rank(a) - rank(b));
+  return { target, callers, total, engine: language.label };
 }

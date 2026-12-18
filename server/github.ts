@@ -233,6 +233,35 @@ export async function fetchRepoFile(owner: string, repo: string, filePath: strin
   return Buffer.from(encoded, "base64").toString("utf8");
 }
 
+const MY_REVIEW_COMMENTS_QUERY = `
+query($search: String!, $login: String!) {
+  search(query: $search, type: ISSUE, first: 25) {
+    nodes {
+      ... on PullRequest {
+        reviews(first: 20, author: $login) {
+          nodes { comments(first: 30) { nodes { path body replyTo { id } } } }
+        }
+      }
+    }
+  }
+}`;
+
+export type PastComment = { path: string; body: string };
+
+type RawPastComment = PastComment & { replyTo: { id: string } | null };
+
+type RawReviewedPr = { reviews: { nodes: { comments: { nodes: RawPastComment[] } }[] } };
+
+/** Comments I started on this owner's PRs, newest PR first; replies are left out. */
+export async function fetchMyReviewComments(owner: string): Promise<PastComment[]> {
+  const search = `is:pr user:${owner} reviewed-by:@me -author:@me sort:updated-desc`;
+  const response = await runGhJson<{ data: { search: { nodes: RawReviewedPr[] } } }>([
+    "api", "graphql", "-f", `search=${search}`, "-f", `login=${await fetchViewerLogin()}`, "-f", `query=${MY_REVIEW_COMMENTS_QUERY}`,
+  ]);
+  const comments = response.data.search.nodes.flatMap((pr) => pr.reviews.nodes).flatMap((review) => review.comments.nodes);
+  return comments.filter((comment) => comment.replyTo === null).map(({ path, body }) => ({ path, body }));
+}
+
 /** A PR met while following branch links. */
 export type BranchLink = {
   number: number;

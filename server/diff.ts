@@ -96,9 +96,23 @@ export function isLineInDiff(file: DiffFile, line: number, side: "LEFT" | "RIGHT
 
 /** Renders a file back to patch text for a prompt. */
 export function fileToPatchText(file: DiffFile): string {
+  return patchTextWith(file, patchLineText);
+}
+
+/** The patch with each line's number in front: "46 +  final x;", or "old 39 -  final y;" for a deleted line. */
+export function fileToNumberedPatchText(file: DiffFile): string {
+  return patchTextWith(file, numberedPatchLineText);
+}
+
+function patchTextWith(file: DiffFile, lineText: (line: DiffLine) => string): string {
   const header = `--- ${file.oldPath}\n+++ ${file.path}`;
-  const hunks = file.hunks.map((hunk) => [hunk.header, ...hunk.lines.map(patchLineText)].join("\n"));
+  const hunks = file.hunks.map((hunk) => [hunk.header, ...hunk.lines.map(lineText)].join("\n"));
   return [header, ...hunks].join("\n");
+}
+
+function numberedPatchLineText(line: DiffLine): string {
+  const number = line.kind === "del" ? `old ${line.oldLine}` : String(line.newLine);
+  return `${number} ${patchLineText(line)}`;
 }
 
 const PATCH_MARKER = { add: "+", del: "-", ctx: " " } as const;

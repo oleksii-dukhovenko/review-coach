@@ -4,6 +4,8 @@ import { api, type PrRoute, type ReviewEvent } from "./api.ts";
 
 export type Decision = "problem" | "fine" | null;
 
+export type AgentDeskDecision = "added" | "dismissed";
+
 export type Exchange = { question: string; answer: string };
 
 // - explanation is the "Explain" answer; followUps are the chat after it.
@@ -38,11 +40,16 @@ export type ReviewState = {
   // - "Still fuzzy" chats, keyed by noteChatKey or ideaChatKey.
   explainChats: Record<string, { explanation: string; followUps?: Exchange[] }>;
   lineComments: LineComment[];
+  // - Keyed by AgentDeskNote.decisionKey.
+  agentDeskDecisions: Record<string, AgentDeskDecision>;
+  // - Keyed by Change.key.
+  readChanges: Record<string, true>;
   // - File path to the diff fingerprint you reviewed.
   reviewedFiles: Record<string, string>;
   summary: string;
   verdict: ReviewEvent | null;
   postedUrl: string | null;
+  postedDrafts?: Record<string, string>;
 };
 
 export type ReplyState = { draft: string; postedUrl: string | null };

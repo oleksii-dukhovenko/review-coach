@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Opens a PR's diff in Neovim. The browser hands it links like:
-#   review-coach://open?repo=owner/name&pr=42&base=main&file=src/app.ts&line=12
+# - Open a PR in the selected editor.
+#   review-coach://open?repo=owner/name&pr=42&base=main&head=my-branch&file=src/app.ts&line=12
 # install.sh registers it as the handler for review-coach:// links.
 set -euo pipefail
 
@@ -8,6 +8,8 @@ CLONES="${XDG_CACHE_HOME:-$HOME/.cache}/review-coach-links"
 TERMINALS=(ptyxis gnome-terminal kitty alacritty wezterm foot ghostty konsole xfce4-terminal x-terminal-emulator)
 
 IN_TERMINAL=false
+# Shown in Neovim when the code on screen may differ from the PR.
+NOTICE=""
 
 # In a terminal, waits so the message can be read before the window closes.
 complain() {
@@ -37,6 +39,7 @@ check_link() {
   [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || complain "Not a repo name: $REPO"
   [[ "$PR" =~ ^[0-9]+$ ]] || complain "Not a PR number: $PR"
   git check-ref-format --branch "$BASE" >/dev/null 2>&1 || complain "Not a branch name: $BASE"
+  [ -z "$HEAD_BRANCH" ] || git check-ref-format --branch "$HEAD_BRANCH" >/dev/null 2>&1 || complain "Not a branch name: $HEAD_BRANCH"
   [[ "$LINE" =~ ^[1-9][0-9]*$ ]] || LINE=""
 }
 
@@ -51,7 +54,67 @@ ensure_clone() {
 fetch_pr() {
   echo "Fetching PR #$PR and $BASE..."
   git -C "$CLONE" fetch --quiet origin "+refs/pull/$PR/head:refs/review/$PR" "+refs/heads/$BASE:refs/review/base-$PR"
-  git -C "$CLONE" checkout --quiet --force --detach "refs/review/$PR"
+}
+
+# Getting Dart packages rewrites pubspec.lock; that is not the reader's work.
+drop_lock_changes() {
+  git -C "$CLONE" checkout --quiet -- '*pubspec.lock' 2>/dev/null || true
+}
+
+has_unsaved_work() {
+  [ -n "$(git -C "$CLONE" status --porcelain --untracked-files=no)" ]
+}
+
+has_ref() {
+  git -C "$CLONE" show-ref --verify --quiet "$1"
+}
+
+# Commits made here since Review Coach last moved the branch.
+has_own_commits() {
+  has_ref "refs/heads/$HEAD_BRANCH" || return 1
+  local known=("refs/review/$PR")
+  if has_ref "refs/review/opened/$HEAD_BRANCH"; then known+=("refs/review/opened/$HEAD_BRANCH"); fi
+  local own_commit
+  own_commit="$(git -C "$CLONE" rev-list --max-count=1 "refs/heads/$HEAD_BRANCH" --not "${known[@]}")"
+  [ -n "$own_commit" ]
+}
+
+# The PR's own branch, so edits can be committed and pushed.
+check_out_branch() {
+  git -C "$CLONE" fetch --quiet origin "+refs/heads/$HEAD_BRANCH:refs/remotes/origin/$HEAD_BRANCH"
+  if has_own_commits; then
+    NOTICE="Showing $HEAD_BRANCH with your own commits. It may differ from the PR."
+    git -C "$CLONE" checkout --quiet "$HEAD_BRANCH"
+    return
+  fi
+  git -C "$CLONE" checkout --quiet -B "$HEAD_BRANCH" --track "origin/$HEAD_BRANCH"
+  git -C "$CLONE" update-ref "refs/review/opened/$HEAD_BRANCH" HEAD
+}
+
+# A merged PR's branch may be deleted, and a fork's branch is not here.
+branch_exists() {
+  [ -n "$HEAD_BRANCH" ] && git -C "$CLONE" ls-remote --exit-code --heads origin "refs/heads/$HEAD_BRANCH" >/dev/null 2>&1
+}
+
+# Keeps unsaved changes on this PR's branch; stops when they are on another one.
+keep_unsaved_work() {
+  local current
+  current="$(git -C "$CLONE" branch --show-current)"
+  if [ -z "$current" ] || [ "$current" != "$HEAD_BRANCH" ]; then
+    complain "You have unsaved changes on ${current:-a detached commit} in $CLONE. Commit or discard them first."
+  fi
+  NOTICE="Showing $HEAD_BRANCH with your uncommitted changes. It may differ from the PR."
+}
+
+check_out_pr() {
+  drop_lock_changes
+  if has_unsaved_work; then
+    keep_unsaved_work
+  elif branch_exists; then
+    check_out_branch
+  else
+    git -C "$CLONE" checkout --quiet --detach "refs/review/$PR"
+  fi
 }
 
 has_diffview() {
@@ -135,10 +198,14 @@ open_neovim() {
     echo "diffview.nvim not found; using Neovim's own diff. :qa moves to the next file."
     exec git -c difftool.prompt=false difftool --tool=nvimdiff "$merge_base" -- ${FILE:+"$FILE"}
   fi
-  [ -z "$FILE" ] && exec nvim -c "DiffviewOpen $merge_base"
+  local notice=()
+  # An environment variable, so a branch name can never run as code.
+  export REVIEW_COACH_NOTICE="$NOTICE"
+  if [ -n "$NOTICE" ]; then notice=(-c "lua vim.notify(vim.env.REVIEW_COACH_NOTICE, vim.log.levels.WARN)"); fi
+  [ -z "$FILE" ] && exec nvim -c "DiffviewOpen $merge_base" "${notice[@]}"
   local open_diff="execute 'DiffviewOpen $merge_base -- ' . fnameescape($(vim_string "$FILE"))"
-  [ -z "$LINE" ] && exec nvim -c "$open_diff"
-  exec nvim -c "$open_diff" -c "let g:review_coach_jump = [$(vim_string "$FILE"), $LINE]" -c "lua $JUMP_LUA"
+  [ -z "$LINE" ] && exec nvim -c "$open_diff" "${notice[@]}"
+  exec nvim -c "$open_diff" -c "let g:review_coach_jump = [$(vim_string "$FILE"), $LINE]" -c "lua $JUMP_LUA" "${notice[@]}"
 }
 
 pick_terminal() {
@@ -173,7 +240,13 @@ open_terminal() {
 # Desktop launchers can start with a short PATH; add the usual install folders.
 find_tools() {
   export PATH="$PATH:$HOME/.local/bin:/usr/local/bin:/snap/bin"
-  command -v nvim >/dev/null 2>&1 || complain "Neovim (nvim) is not installed."
+  case "$IDE" in
+    neovim) PROGRAM=nvim ;;
+    vscode) PROGRAM=code ;;
+    zed) PROGRAM=zed ;;
+    *) complain "Unknown editor." ;;
+  esac
+  command -v "$PROGRAM" >/dev/null 2>&1 || complain "$PROGRAM is not installed."
   command -v gh >/dev/null 2>&1 || complain "The GitHub CLI (gh) is not installed."
 }
 
@@ -181,17 +254,33 @@ run_in_terminal() {
   local link="$1"
   IN_TERMINAL=true
   trap 'complain "Something went wrong above."' ERR
+  IDE="$(link_value "$link" editor)"
+  IDE="${IDE:-neovim}"
   find_tools
   REPO="$(link_value "$link" repo)"
   PR="$(link_value "$link" pr)"
   BASE="$(link_value "$link" base)"
+  HEAD_BRANCH="$(link_value "$link" head)"
   FILE="$(link_value "$link" file)"
   LINE="$(link_value "$link" line)"
   CLONE="$CLONES/$REPO"
   check_link
+  [[ "$REPO" != .* && "$REPO" != */.* ]] || complain "Invalid repository."
+  [[ "$FILE" != /* && "/$FILE/" != */../* && "$FILE" != *[[:cntrl:]]* ]] || complain "Invalid file."
   ensure_clone
   fetch_pr
-  open_neovim
+  check_out_pr
+  if [ -n "$FILE" ]; then
+    [[ "$(realpath -m -- "$CLONE/$FILE")" == "$(realpath "$CLONE")/"* ]] || complain "File outside checkout."
+  fi
+  if [ "$IDE" = neovim ]; then open_neovim; return; fi
+  local args=("$CLONE")
+  if [ -n "$FILE" ]; then
+    if [ "$IDE" = vscode ] && [ -n "$LINE" ]; then args+=(--goto); fi
+    args+=("$CLONE/$FILE${LINE:+:$LINE:1}")
+  fi
+  if [ -n "$NOTICE" ]; then echo "$NOTICE"; fi
+  exec "$PROGRAM" "${args[@]}"
 }
 
 if [ "${1:-}" = "--in-terminal" ]; then

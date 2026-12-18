@@ -8,9 +8,10 @@ import { Working } from "../components/Working.tsx";
 import { focusQuietly, useKeys, type KeyHandler } from "../keys.ts";
 import { PrHeader, PrTabs, type PrTab } from "../pages/PrHeader.tsx";
 import { BeforeAfter, ChangesBanner, GlossaryTerm, RemovedCodeSection } from "../pages/WalkthroughSections.tsx";
+import { AgentDeskCard } from "./AgentDeskCard.tsx";
 import { attentionItems, startHereOf, type AttentionItem, type AttentionRisk, type EssayStep } from "./model.ts";
+import { firstUnread, isStepDone } from "./progress.ts";
 import type { EssayView, ReviewSession } from "./session.ts";
-import { isStepDone } from "./StepPage.tsx";
 
 type LedeProps = {
   session: ReviewSession;
@@ -98,7 +99,7 @@ function AttentionList({ items, goTo }: { items: AttentionItem[]; goTo: (view: E
             <span className={`risk-badge risk-${item.risk}`}>{RISK_LABEL[item.risk]}</span>
             <div>
               <div className="attention-title">{item.title}</div>
-              <p className="attention-body">{item.body} <button className="step-ref" onClick={() => goTo({ kind: "step", index: item.stepIndex })}>{item.stepRef}</button></p>
+              <p className="attention-body">{item.body} <button className="step-ref" onClick={() => goTo({ kind: "step", index: item.stepIndex, change: 0 })}>{item.stepRef}</button></p>
             </div>
           </li>
         ))}
@@ -119,18 +120,19 @@ function isGuidePending(session: ReviewSession): boolean {
 
 function GuideStatus({ session }: { session: ReviewSession }) {
   if (!isGuidePending(session)) return null;
-  return <p className="small muted guide-status"><Working size={13}>Sorting the steps into a reading order. They may change when it is done.</Working></p>;
+  return <p className="small muted guide-status"><Working size={13}>Writing the user story. The steps change when it is done.</Working></p>;
 }
 
-export function firstOpenStep(steps: EssayStep[], session: ReviewSession): EssayStep | undefined {
-  return steps.find((step) => !isStepDone(step, session));
+function firstOpenStep(steps: EssayStep[], session: ReviewSession): EssayStep | undefined {
+  return steps.find((step) => !isStepDone(step, session.state));
 }
 
 function nextAction(steps: EssayStep[], session: ReviewSession, goTo: (view: EssayView) => void): { label: string; go: () => void } {
-  const open = firstOpenStep(steps, session);
-  if (!open) return { label: "Finish review", go: () => goTo({ kind: "finish" }) };
-  const label = open.index === 0 ? "Start reading" : `Continue with step ${open.index + 1}`;
-  return { label, go: () => goTo({ kind: "step", index: open.index }) };
+  const unread = firstUnread(steps, session.state);
+  if (!unread) return { label: "Finish review", go: () => goTo({ kind: "finish" }) };
+  const isFresh = unread.index === 0 && unread.change === 0;
+  if (isFresh) return { label: "Start reading", go: () => goTo({ kind: "story" }) };
+  return { label: "Continue reading", go: () => goTo({ kind: "step", ...unread }) };
 }
 
 function StepMark({ isDone, isNext }: { isDone: boolean; isNext: boolean }) {
@@ -141,7 +143,7 @@ function StepMark({ isDone, isNext }: { isDone: boolean; isNext: boolean }) {
 /** The steps in reading order, what is done, and the button that picks up where you left off. */
 function ReadingPlan({ session, steps, data, goTo }: { session: ReviewSession; steps: EssayStep[]; data: WalkthroughData; goTo: (view: EssayView) => void }) {
   const total = steps.reduce((sum, step) => sum + step.minutes, 0);
-  const doneCount = steps.filter((step) => isStepDone(step, session)).length;
+  const doneCount = steps.filter((step) => isStepDone(step, session.state)).length;
   const next = firstOpenStep(steps, session);
   const action = nextAction(steps, session, goTo);
   const stats = diffStats(data);
@@ -156,8 +158,8 @@ function ReadingPlan({ session, steps, data, goTo }: { session: ReviewSession; s
         <ol className="plan-list">
           {steps.map((step) => (
             <li key={step.index}>
-              <button className={`plan-step ${step === next ? "is-next" : ""}`} onClick={() => goTo({ kind: "step", index: step.index })}>
-                <StepMark isDone={isStepDone(step, session)} isNext={step === next} />
+              <button className={`plan-step ${step === next ? "is-next" : ""}`} onClick={() => goTo({ kind: "step", index: step.index, change: 0 })}>
+                <StepMark isDone={isStepDone(step, session.state)} isNext={step === next} />
                 <span className="plan-title">{step.title}</span>
                 <span className="small muted">{step.minutes} min</span>
               </button>
@@ -195,10 +197,9 @@ function Background({ session, data }: { session: ReviewSession; data: Walkthrou
 }
 
 function OverviewTabs({ steps, data, goTo, session }: { steps: EssayStep[]; data: WalkthroughData; goTo: (view: EssayView) => void; session: ReviewSession }) {
-  const open = firstOpenStep(steps, session) ?? steps[0];
   const tabs: PrTab[] = [
     { label: "Overview", isCurrent: true, onPick: () => goTo({ kind: "lede" }) },
-    { label: "Steps", count: steps.length, isCurrent: false, onPick: () => goTo({ kind: "step", index: open?.index ?? 0 }) },
+    { label: "Story", count: steps.length, isCurrent: false, onPick: () => goTo({ kind: "story" }) },
     { label: "Files", count: data.files.length, isCurrent: false, onPick: () => goTo({ kind: "files" }) },
     { label: session.page.pr.kind === "review" ? "Finish review" : "Finish", isCurrent: false, onPick: () => goTo({ kind: "finish" }) },
   ];
@@ -222,7 +223,7 @@ function SkipToReadingPlan() {
 }
 
 function openStepKey(steps: EssayStep[], goTo: (view: EssayView) => void, stepNumber: number): KeyHandler {
-  return { run: () => goTo({ kind: "step", index: stepNumber - 1 }), when: () => stepNumber <= steps.length };
+  return { run: () => goTo({ kind: "step", index: stepNumber - 1, change: 0 }), when: () => stepNumber <= steps.length };
 }
 
 type OverviewKeyParts = { steps: EssayStep[]; session: ReviewSession; goTo: (view: EssayView) => void };
@@ -272,7 +273,9 @@ export function LedePage({ session, data, steps, goTo, actions, banners, extra, 
         <div className="lede-main">
           <StartHereCard story={data.walkthrough.story} />
           <ShouldExistCard shouldExist={data.walkthrough.shouldExist} />
-          <StoryMap route={session.route} walkthrough={data.walkthrough} files={data.files} onOpenLine={session.openLine} />
+          <StoryMap route={session.route} walkthrough={data.walkthrough} files={data.files} onOpenLine={session.openLine}
+            moments={session.page.guide?.builtFor === session.page.walkthrough?.builtFor ? steps : []} />
+          <AgentDeskCard session={session} />
           <StartReadingButton steps={steps} session={session} goTo={goTo} />
           {extra}
           <MoreAboutThisPr isOpen={isMoreOpen} onToggle={() => setMoreOpen(!isMoreOpen)}>

@@ -63,7 +63,42 @@ write_settings() {
   [ -n "$(env_value CLAUDE_CODE_OAUTH_TOKEN)" ] || fail "No Claude token. Run this again and paste it."
 }
 
-# Lets the app's Neovim button open a terminal on this computer (Linux only).
+OVERRIDE_HEADER="# Written by install.sh on every run; edits here are lost."
+
+# Prints one read-only mount when the file or folder exists on this computer.
+mount_line() {
+  [ ! -e "$1" ] || printf '      - "%s:%s:ro"\n' "$1" "$2"
+}
+
+personal_mounts() {
+  mount_line "$HOME/.claude/CLAUDE.md" /host/CLAUDE.md
+  mount_line "$HOME/AGENTS.md" /host/AGENTS.md
+  mount_line "$HOME/.config/review-coach/profile.md" /host/profile.md
+  mount_line "$HOME/.local/share/agent-desk" /host/agent-desk
+}
+
+# True for a compose.override.yaml someone wrote by hand.
+has_own_override() {
+  [ -f "$1" ] && ! grep -qxF "$OVERRIDE_HEADER" "$1"
+}
+
+# Lets the container read your rules, your profile and Agent Desk's reviews.
+#   - Docker creates a folder for a missing file, so only existing ones are listed.
+share_personal_files() {
+  local file="$INSTALL_DIR/compose.override.yaml" mounts
+  if has_own_override "$file"; then
+    say "Keeping your own compose.override.yaml. See README: Make it yours."
+    return 0
+  fi
+  mounts="$(personal_mounts)"
+  if [ -z "$mounts" ]; then
+    rm -f "$file"
+    return 0
+  fi
+  printf '%s\nservices:\n  review-coach:\n    volumes:\n%s\n' "$OVERRIDE_HEADER" "$mounts" > "$file"
+}
+
+# - Register editor links on Linux.
 install_neovim_links() {
   command -v xdg-mime >/dev/null 2>&1 || return 0
   local bin="$HOME/.local/bin/review-coach-open" apps="$HOME/.local/share/applications"
@@ -72,7 +107,7 @@ install_neovim_links() {
   sed "s|REVIEW_COACH_OPEN_PATH|$bin|" "$INSTALL_DIR/host/review-coach-open.desktop" > "$apps/review-coach-open.desktop"
   xdg-mime default review-coach-open.desktop x-scheme-handler/review-coach
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" >/dev/null 2>&1 || true
-  command -v nvim >/dev/null 2>&1 || say "Tip: install Neovim to use the app's Neovim button."
+  say "Choose Neovim, VS Code or Zed in Review Coach."
 }
 
 # An install from scripts/install-service.sh, running or set to start at login.
@@ -128,6 +163,7 @@ check_tools
 log_in_to_github
 get_code
 write_settings
+share_personal_files
 install_neovim_links
 start_app
 wait_and_open

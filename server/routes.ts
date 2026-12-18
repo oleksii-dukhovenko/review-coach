@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 
+import { readAgentDeskReview } from "./agentDesk.ts";
 import { answerQuestion, type Question } from "./ask.ts";
 import { listConcepts, saveConcept, type Concept } from "./concepts.ts";
 
@@ -12,7 +13,7 @@ import { openInEditor } from "./openInEditor.ts";
 import { rewriteInPlainWords } from "./plainWords.ts";
 import { replyToThread, submitReview, type ReviewSubmission } from "./posting.ts";
 import { enqueue, isPaused, resumeQueue } from "./queue.ts";
-import { findReferences, isIdentifier, readFileView, readSnippet, warmUpForPr, type ReferenceQuery } from "./references.ts";
+import { findCallers, findReferences, isIdentifier, readFileView, readSnippet, warmUpForPr, type ReferenceQuery } from "./references.ts";
 import { checkForUpdate, startUpdate, versionInfo } from "./selfUpdate.ts";
 import { prKeyOf, type PullRequest } from "./types.ts";
 
@@ -118,6 +119,7 @@ export function buildRoutes(): Hono {
       guide: getJob(pr.key, "guide") ?? null,
       outOfDate: { walkthrough: isKindOutOfDate(pr, "walkthrough"), triage: isKindOutOfDate(pr, "triage") },
       autoUpdate: isAutoUpdateOn(pr.key),
+      agentDesk: readAgentDeskReview(pr.url),
       reviewState: getReviewState(pr.key), asks: listAsks(pr.key), concepts: listConcepts(),
     });
   });
@@ -177,6 +179,14 @@ export function buildRoutes(): Hono {
     return context.json(await findReferences(requirePr(context), query));
   });
 
+  api.get(`${prPath}/callers`, async (context) => {
+    const query = referenceQueryFrom(context);
+    if (!Number.isSafeInteger(query.line) || query.line < 1 || !Number.isSafeInteger(query.column) || query.column < 0) {
+      return context.json({ error: "Invalid function position" }, 400);
+    }
+    return context.json(await findCallers(requirePr(context), query));
+  });
+
   api.get(`${prPath}/file`, async (context) => {
     return context.json(await readFileView(requirePr(context), context.req.query("file") ?? ""));
   });
@@ -194,7 +204,9 @@ export function buildRoutes(): Hono {
 
   api.post(`${prPath}/open-in-editor`, async (context) => {
     const line = Number(context.req.query("line")) || undefined;
-    return context.json(await openInEditor(requirePr(context), context.req.query("file") || undefined, line));
+    const editor = context.req.query("editor") ?? "neovim";
+    if (editor !== "neovim" && editor !== "vscode" && editor !== "zed") return context.json({ error: "Unknown IDE" }, 400);
+    return context.json(await openInEditor(requirePr(context), context.req.query("file") || undefined, line, editor));
   });
 
 

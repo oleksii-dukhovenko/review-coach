@@ -1,6 +1,7 @@
 import { conceptsForPrompt } from "./concepts.ts";
-import { fileToPatchText } from "./diff.ts";
-import { publicWritingRules, readerProfile, teachingRules } from "./rules.ts";
+import { fileToNumberedPatchText, fileToPatchText } from "./diff.ts";
+import type { ReviewContext } from "./reviewContext.ts";
+import { personalRules, readerProfile, type RuleText } from "./rules.ts";
 import type { TourStop, Walkthrough } from "./schemas.ts";
 import type { DiffFile, PullRequest, RemovedSymbol, ReviewThread } from "./types.ts";
 
@@ -14,9 +15,9 @@ function describeFileTags(files: DiffFile[]): string {
   return files.map((file) => `- ${file.path} [${file.tag}${file.tagReason ? `: ${file.tagReason}` : ""}]`).join("\n");
 }
 
-function patchForReview(files: DiffFile[]): string {
+function patchForReview(files: DiffFile[], toPatchText = fileToPatchText): string {
   const reviewable = files.filter((file) => file.tag !== "skim");
-  const patch = reviewable.map(fileToPatchText).join("\n\n");
+  const patch = reviewable.map((file) => toPatchText(file)).join("\n\n");
   if (patch.length <= MAX_PATCH_CHARS) return patch;
   return `${patch.slice(0, MAX_PATCH_CHARS)}\n\n[Diff truncated. Read the files in the checkout for the rest.]`;
 }
@@ -43,16 +44,55 @@ Your job is to help the reader review. Do not review for them.
 - Prefer a picture to a paragraph: diagrams, before/after, one example.`;
 }
 
+/** The reader's own rules; workflow rules in the same file do not apply here. */
+function explainingRules(): string {
+  return `## How to explain things to the reader
+These are the reader's own rules for an AI assistant. Follow the parts about explaining, writing and checking facts.
+Ignore the parts about tools, commits, pull requests and videos.
+${personalRules() || "(none)"}`;
+}
+
+function styleRulesSection(rules: RuleText[]): string {
+  const guides = rules.map((guide) => `<guide name="${guide.name}">\n${guide.text}\n</guide>`);
+  return `## Style rules
+Check every changed line against these guides, and against the code rules in the reader's own rules above.
+Turn each miss into a coaching question with source "style-guide" or "readability". Name the rule in "because".
+Raise only misses. When the code follows a rule, or the rule exempts it, say nothing.
+The repo's own guide wins on conflict.
+${guides.join("\n\n") || "(no guides)"}`;
+}
+
+function pastCommentsSection(pastComments: string): string {
+  return `## What the reader usually comments on
+Comments the reader left on other PRs. Look for the same kinds of problem in this PR. Raise one only when the code here shows it.
+${untrustedBlock("pr_past_comments", pastComments)}`;
+}
+
+function ticketSection(ticket: string): string {
+  return `## The ticket
+Compare the PR with what the ticket asks for, including its testing steps and comments.
+When the PR leaves something out, or does it differently, ask a question with severity "problem" at the closest changed line.
+${untrustedBlock("pr_ticket", ticket)}`;
+}
+
+function reviewContextSections({ rules, pastComments, ticket }: ReviewContext): string[] {
+  return [
+    styleRulesSection(rules),
+    ...(pastComments ? [pastCommentsSection(pastComments)] : []),
+    ...(ticket ? [ticketSection(ticket)] : []),
+  ];
+}
+
 const OWN_DRAFT_NOTE = `## Whose PR
 This is the reader's own draft. They may not have written every line themselves.
 Coach them to catch problems before they ask others to review it.`;
 
-type WalkthroughInput = { pr: PullRequest; files: DiffFile[]; removed: RemovedSymbol[]; ruleFiles: string[] };
+type WalkthroughInput = { pr: PullRequest; files: DiffFile[]; removed: RemovedSymbol[]; context: ReviewContext };
 
 export function walkthroughPrompt(input: WalkthroughInput): string {
   return [
     coachRole(),
-    `## How to explain things to the reader\n${teachingRules()}`,
+    explainingRules(),
     `## What the reader already knows\n${conceptsForPrompt()}`,
     `## The PR\n${input.pr.owner}/${input.pr.repo}#${input.pr.number} by ${input.pr.author}, into ${input.pr.baseRef}.`,
     ...(input.pr.kind === "mine" ? [OWN_DRAFT_NOTE] : []),
@@ -60,10 +100,10 @@ export function walkthroughPrompt(input: WalkthroughInput): string {
     untrustedBlock("pr_description", input.pr.body || "(empty)"),
     `## Files and tags\nSkim files are tests, generated code, lockfiles, and renames. Leave them out of the tour.\n${describeFileTags(input.files)}`,
     `## Deleted functions (checked with git, not AI)\n${describeRemovedCode(input.removed)}`,
-    `## Style rules\nRead these files. Turn misses into coaching questions with source "style-guide" or "readability". The repo's own guide wins on conflict.\n${input.ruleFiles.map((file) => `- ${file}`).join("\n")}`,
+    ...reviewContextSections(input.context),
     `## What to produce
 - shouldExist: should this PR exist at all? Find out before you answer. Look for code that already does this,
-  read the linked ticket if the description names one, and ask whether the problem is real and who feels it.
+  read the ticket if one is given above, and ask whether the problem is real and who feels it.
   Say "probably-not" or "unclear" when that is the honest answer.
 - story: startHere first, for a reader who knows nothing about this repo: the problem, the fix, how a person would notice.
   No file, function or folder names there, and no jargon: say what a technical term means instead of using it.
@@ -71,7 +111,9 @@ export function walkthroughPrompt(input: WalkthroughInput): string {
   Domain nouns in the glossary.
 - hardIdeas: the few ideas that are hardest to grasp here (syntax, pattern, or design). One-line answer, one-line analogy,
   a JS one-liner when one exists.
-- flow: the run as a story, entry point first, 3-6 steps. story.moment says when it starts in the real world.
+- flow: the run as a story, entry point first, 3-6 steps. Start each story with the person, their action and goal in moment.
+  Follow the same concrete example from that action through each call and hand-off. End with what that person sees or what changed.
+  Check constants and thresholds against the current code in every section, including startHere.
   Each step's inPlainWords carries the story on in plain words, e.g. "When a terminal boots up, the hardware service
   (the program that talks to the card reader) first reads which terminal it is. Then ...". A newcomer must follow it without the code. Each step names its actor (the part of the system
   doing it) and what it hands to the next step. sendsExplained tells a newcomer what that thing is and where it comes from. Same actor name every time that part acts. Point file:line at the code that does it.
@@ -80,7 +122,8 @@ export function walkthroughPrompt(input: WalkthroughInput): string {
 - tour: every non-skim file, in the order the code runs. Each stop gets:
   - notes on syntax, patterns, or design choices the reader may not know, anchored to a line. oneLiner first; keep the explanation short;
     the title and oneLiner must make sense to someone who skims them beside the code: say what happens to which named thing, no labels or riddles;
-  - coaching questions for real problems and for things worth knowing. Aim for the few that matter most.
+  - coaching questions. Ask one for every real problem and every style rule miss, however small.
+    One question covers all repeats of the same miss. Keep questions on things worth knowing to the two or three that matter most.
     Write each one for someone who knows nothing about this PR or codebase: say what the code does and why it matters,
     then ask them to check one thing in the code shown. Explain every name.
 - Line numbers: RIGHT side uses new-file lines; LEFT side uses old-file lines of deleted code.
@@ -98,7 +141,7 @@ type UpdateInput = {
   oldStops: TourStop[];
   walkthrough: Walkthrough;
   interdiff: string;
-  ruleFiles: string[];
+  context: ReviewContext;
   idPrefix: string;
 };
 
@@ -122,7 +165,7 @@ function oldFlowJson(walkthrough: Walkthrough): string {
 export function walkthroughUpdatePrompt(input: UpdateInput): string {
   return [
     coachRole(),
-    `## How to explain things to the reader\n${teachingRules()}`,
+    explainingRules(),
     `## What the reader already knows\n${conceptsForPrompt()}`,
     `## The PR\n${input.pr.owner}/${input.pr.repo}#${input.pr.number} by ${input.pr.author}, into ${input.pr.baseRef}.`,
     ...(input.pr.kind === "mine" ? [OWN_DRAFT_NOTE] : []),
@@ -133,6 +176,8 @@ Their answers are saved by question id, so:
 - A question that still applies keeps its exact id. Fix its line numbers and wording if needed.
 - A new question gets an id starting with "${input.idPrefix}", e.g. "${input.idPrefix}1".
 - Drop questions and notes the new code made wrong.
+- Start each story with the person's action and goal. Carry that example through the code to the result.
+  Recheck every threshold in startHere and the flow against the current code.
 - Always send the whole flow and other stories for the code as it is now, not only the parts that changed.
 Line numbers: RIGHT side uses new-file lines; LEFT side uses old-file lines of deleted code.`,
     `## The walkthrough so far\n${describeOldWalkthrough(input.walkthrough)}`,
@@ -140,7 +185,7 @@ Line numbers: RIGHT side uses new-file lines; LEFT side uses old-file lines of d
     `## Files to redo\n${input.redoFiles.map((file) => `- ${file.path}`).join("\n")}`,
     `## Their old stops (JSON)\n${untrustedBlock("pr_old_stops", JSON.stringify(input.oldStops, null, 1))}`,
     `## What the new commits changed\n${untrustedBlock("pr_interdiff", describeInterdiff(input.interdiff))}`,
-    `## Style rules\nRead these files. The repo's own guide wins on conflict.\n${input.ruleFiles.map((file) => `- ${file}`).join("\n")}`,
+    ...reviewContextSections(input.context),
     `## Files and tags\n${describeFileTags(input.files)}`,
     untrustedBlock("pr_diff", patchForReview(input.redoFiles)),
   ].join("\n\n");
@@ -152,29 +197,51 @@ type GuideInput = {
   storySummary: string;
   flowStory: string;
   tourNotes: { file: string; whyItMatters: string }[];
+  // - The Linear ticket; undefined without one.
+  ticket?: string;
 };
 
+/** Asks for the PR as a user story, each part tied to the code that does it. */
 export function guidePrompt(input: GuideInput): string {
   const tourNotes = input.tourNotes.map((stop) => `- ${stop.file}: ${stop.whyItMatters}`).join("\n");
   return [
     coachRole(),
-    `## How to explain things to the reader\n${teachingRules()}`,
+    explainingRules(),
     `## The PR\n${input.pr.owner}/${input.pr.repo}#${input.pr.number} by ${input.pr.author}.`,
     untrustedBlock("pr_title", input.pr.title),
+    untrustedBlock("pr_description", input.pr.body || "(empty)"),
+    ...(input.ticket ? [untrustedBlock("pr_ticket", input.ticket)] : []),
     `## What it does (already written)\n${input.storySummary}`,
     `## Files and tags\n${describeFileTags(input.files)}`,
     `## How it runs, the story the reader just read\n${input.flowStory}`,
     `## Notes already written per file\n${tourNotes}`,
     `## What to produce
-A guide that walks the reader through this PR in short steps. The reader knows nothing about this code. Hold their hand.
-- Order steps along the story above, so the reader follows the same path: start where the story starts.
-  Tests, docs and glue come last.
-- Each step's whyHere tells the reader why they are reading it now and how it links to the step before.
-- Each step: a title of max 6 words, whyHere, a oneLiner of max 12 words, its role, a summary of what they are about to read,
-  and its files with max 10 words each on what changed.
-- Every changed file appears in exactly one chapter. Put skim files in a supporting chapter.
+The PR retold as a user story. The reader reviews the code by following a person through the app:
+someone presses or does something, the app does this with it, stores or passes on that, and the person sees the result.
+- Organize by what a person does, never by file. One file often appears in several moments.
+- Every moment starts with a real action. Not "the controller receives an id" but "a server taps Transfer Sales".
+  When no person is involved, start with the real event: a terminal boots, a nightly job starts, a developer runs a command.
+- Inside a moment, each change continues the one before: what was handed over, what happens to it, where it goes next.
+- Reuse the opening action and example from the matching flow. Keep the same person, table and names through the whole story.
+- Call each part of the app by one name a person would use ("the popup", "the register"), the same one every time.
+  A part's controller, dialog and helpers are all that part: "the popup selects the sale", never "the controller selects the sale".
+- Code that only carries a value from one place to the next is not its own change. Add it as a piece of the change that uses the value.
+  Code names belong only in a change's text, and only when they help find the line.
+- Never write about yourself or what you did not check. Not sure something is true? Leave it out.
+- A button, screen or label goes in the story only if the code, description or ticket shows it. Never invent one.
+- Keep text as a standalone fallback. Add steps only when following an example through the code helps.
+  Start where the action enters the changed code. Follow calls and returns in execution order, even when line numbers jump.
+  Group repeated checks in one step per pass. Distinguish a reordered list from a separate selection on the original list.
+  For SQL explain how the result is formed, without claiming a physical execution order. Follow migration statements in order.
+  Use one short plain sentence per step. Put the concrete intermediate result in value, keeping names consistent.
+  If a different entry point changes the outcome, finish with a separate step beginning "Separate case" only when supported.
+  Cite only lines visible in this change's pieces, most important first. Include exact expressions for the key operations.
+  LEFT is comparison only. Never describe deleted lines as running. Do not invent unseen calls, values or test results.
+  If you cannot support the sequence from source, return an empty steps array.
+- Point every piece at exact lines. Each line of the diff below starts with its line number; "old" marks a deleted line. Cover every function the PR adds or changes. Leave out skim files.
+  Leave out imports and plain fields; the app lists those by itself at the end.
 - Plain words. Short sentences. No jargon without a one-line gloss.`,
-    untrustedBlock("pr_diff", patchForReview(input.files)),
+    untrustedBlock("pr_diff", patchForReview(input.files, fileToNumberedPatchText)),
   ].join("\n\n");
 }
 
@@ -191,15 +258,15 @@ export function triagePrompt(input: TriageInput): string {
   const relevantFiles = input.files.filter((file) => threadFiles.has(file.path));
   return [
     coachRole(),
-    `## How to explain things to the reader\n${teachingRules()}`,
-    `## How replies the reader posts must read\n${publicWritingRules()}`,
+    explainingRules(),
     `## The reader's PR\n${input.pr.owner}/${input.pr.repo}#${input.pr.number}. The checkout is the PR head.`,
     untrustedBlock("pr_title", input.pr.title),
     `## Open review threads waiting on the reader
 For each thread: explain what the reviewer means, then decide valid, noise, or unsure after reading the code.
 Bots (coderabbitai, github-actions) are often noise. Check the code before agreeing or disagreeing.
 - valid: give a proposedFix as a unified diff. Leave draftReply empty.
-- noise or unsure: give a draftReply the reader could post. Leave proposedFix empty.`,
+- noise or unsure: give a draftReply the reader could post. Leave proposedFix empty.
+  It follows the reader's own rules above for public posts.`,
     ...input.pr.openThreads.map(describeThread),
     untrustedBlock("pr_diff", relevantFiles.map(fileToPatchText).join("\n\n")),
   ].join("\n\n");
@@ -209,7 +276,7 @@ type AskInput = { file: string; lineLabel: string; code: string; question: strin
 
 export function askPrompt(input: AskInput): string {
   const setup = input.isFirstAsk
-    ? `${coachRole()}\n\n## How to explain things to the reader\n${teachingRules()}\n\n## What the reader already knows\n${conceptsForPrompt()}\n\n`
+    ? `${coachRole()}\n\n${explainingRules()}\n\n## What the reader already knows\n${conceptsForPrompt()}\n\n`
     : "";
   return `${setup}The reader is looking at ${input.file}:${input.lineLabel}:
 \`\`\`

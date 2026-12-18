@@ -1,4 +1,4 @@
-import type { DiffFile, DiffLine, Guide, HardIdea, WalkthroughData } from "../api.ts";
+import type { DiffFile, DiffLine, HardIdea, WalkthroughData } from "../api.ts";
 import { commentFlags } from "../components/commentLines.ts";
 
 type TourStop = WalkthroughData["walkthrough"]["tour"][number];
@@ -7,11 +7,10 @@ export type NoteData = TourStop["notes"][number];
 export type QuestionData = TourStop["questions"][number];
 type Side = "LEFT" | "RIGHT";
 
-export type Footnote = { number: number; note: NoteData };
+export type Footnote = { number: number; file: string; note: NoteData };
 
 export type Figure = {
   id: string;
-  number: string;
   file: string;
   lines: DiffLine[];
   firstLine: number;
@@ -22,31 +21,44 @@ export type Figure = {
 export type EssayFile = {
   path: string;
   diff: DiffFile | undefined;
-  why: string;
-  footnotes: Footnote[];
   figures: Figure[];
-  // - Questions about lines that no figure shows.
-  looseQuestions: QuestionData[];
   isSkim: boolean;
 };
 
+/** One thing that happens, with the code that does it: one screen. */
+export type ChangeStep = { sentence: string; value: string; lines: Map<DiffLine, string> };
+
+export type Change = {
+  steps?: ChangeStep[];
+  // - Stays the same while its code does.
+  key: string;
+  title: string;
+  text: string;
+  files: EssayFile[];
+  footnotes: Footnote[];
+  // - Questions about lines that no figure shows.
+  looseQuestions: { file: string; question: QuestionData }[];
+  // - Tests and generated files, closed until asked for.
+  isSkim: boolean;
+};
+
+/** One moment of the user's story: someone does something, and the changes are what happens. */
 export type EssayStep = {
   index: number;
   title: string;
-  // - Why the reader reads this step now.
-  whyHere: string;
-  oneLiner: string;
-  summary: string;
+  // - who, action, before and now are empty outside the story.
+  who: string;
+  action: string;
+  before: string;
+  now: string;
   role: "core" | "follow-on" | "supporting";
+  changes: Change[];
+  // - Every file the moment touches, with its whole diff.
   files: EssayFile[];
   minutes: number;
   questionCount: number;
   problemCount: number;
-  // - Flow steps whose code is in this step.
-  flowIndexes: number[];
 };
-
-const CHANGED_LINES_PER_MINUTE = 40;
 
 type Anchored = { line: number; endLine?: number; side: Side };
 
@@ -87,116 +99,14 @@ export function rangeLabel(range: LineRange): string {
 }
 
 function newSideRange(lines: DiffLine[]): { firstLine: number; lastLine: number } {
-  const numbers = lines.map((line) => line.newLine ?? line.oldLine ?? 0).filter((number) => number > 0);
+  const newNumbers = lines.flatMap((line) => line.newLine ?? []);
+  // - Purely deleted code only has old numbers.
+  const numbers = newNumbers.length > 0 ? newNumbers : lines.flatMap((line) => line.oldLine ?? []);
   return { firstLine: Math.min(...numbers), lastLine: Math.max(...numbers) };
 }
 
-function figureFor(file: DiffFile, hunkIndex: number, label: string): Figure {
-  const lines = file.hunks[hunkIndex].lines;
-  return { id: `fig-${label}`, number: label, file: file.path, lines, ...newSideRange(lines), questionsAfter: [] };
-}
-
-function figuresOf(file: DiffFile | undefined, stepNumber: number, startCount: number): Figure[] {
-  if (!file || file.isBinary) return [];
-  return file.hunks.map((_hunk, hunkIndex) => figureFor(file, hunkIndex, `${stepNumber}.${startCount + hunkIndex + 1}`));
-}
-
-function figureShowing(figures: Figure[], point: { line: number; side: Side }): Figure | undefined {
-  return figures.find((figure) => figure.lines.some((line) => isLineAt(line, point)));
-}
-
-/** Each question goes after the figure that shows its line, or stays loose. */
-function placeQuestions(figures: Figure[], questions: QuestionData[]): QuestionData[] {
-  const loose: QuestionData[] = [];
-  for (const question of questions) {
-    const figure = figureShowing(figures, anchorLine(question));
-    if (figure) figure.questionsAfter.push(question);
-    else loose.push(question);
-  }
-  return loose;
-}
-
-type FileInput = { path: string; diff: DiffFile | undefined; stop: TourStop | undefined };
-
-function essayFile(input: FileInput, stepNumber: number, counters: { figures: number; footnotes: number }): EssayFile {
-  const figures = figuresOf(input.diff, stepNumber, counters.figures);
-  counters.figures += figures.length;
-  const footnotes = (input.stop?.notes ?? []).map((note) => ({ number: ++counters.footnotes, note }));
-  const looseQuestions = placeQuestions(figures, input.stop?.questions ?? []);
-  const isSkim = input.diff?.tag === "skim";
-  return { path: input.path, diff: input.diff, why: input.stop?.whyItMatters ?? "", footnotes, figures, looseQuestions, isSkim };
-}
-
-function changedLineCount(file: EssayFile): number {
-  if (file.isSkim || !file.diff) return 0;
-  return file.diff.hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind !== "ctx").length;
-}
-
-function questionsIn(files: EssayFile[]): QuestionData[] {
-  return files.flatMap((file) => [...file.figures.flatMap((figure) => figure.questionsAfter), ...file.looseQuestions]);
-}
-
-/** About a minute per 40 changed lines, plus a minute per question. */
-export function minutesFor(files: EssayFile[]): number {
-  const changedLines = files.reduce((sum, file) => sum + changedLineCount(file), 0);
-  return Math.max(1, Math.round(changedLines / CHANGED_LINES_PER_MINUTE + questionsIn(files).length));
-}
-
-type StepInput = { title: string; whyHere: string; oneLiner: string; summary: string; role: EssayStep["role"]; paths: string[] };
-
-function chaptersOf(guide: Guide): StepInput[] {
-  return guide.chapters.map((chapter) => ({
-    title: chapter.title,
-    whyHere: chapter.whyHere ?? "",
-    oneLiner: chapter.oneLiner || chapter.summary.split(/(?<=\.)\s/)[0],
-    summary: chapter.summary,
-    role: chapter.role,
-    paths: chapter.files.map((entry) => entry.file),
-  }));
-}
-
-/** Without a guide, each tour stop is its own step. */
-function stopsAsSteps(tour: TourStop[]): StepInput[] {
-  return tour.map((stop) => ({ title: stop.file.split("/").at(-1) ?? stop.file, whyHere: "", oneLiner: stop.whyItMatters, summary: "", role: "core", paths: [stop.file] }));
-}
-
-function filesNoStepCovers(steps: StepInput[], files: DiffFile[]): string[] {
-  const covered = new Set(steps.flatMap((step) => step.paths));
-  return files.map((file) => file.path).filter((path) => !covered.has(path));
-}
-
-function withLeftovers(steps: StepInput[], files: DiffFile[]): StepInput[] {
-  const leftovers = filesNoStepCovers(steps, files);
-  if (leftovers.length === 0) return steps;
-  return [...steps, { title: "Everything else", whyHere: "", oneLiner: "Files no step covers.", summary: "", role: "supporting", paths: leftovers }];
-}
-
-/** Flow steps whose code is in these files. */
-export function flowIndexesIn(paths: string[], flow: FlowStep[]): number[] {
-  const inStep = new Set(paths);
-  return flow.flatMap((flowStep, flowIndex) => (inStep.has(flowStep.file) ? [flowIndex] : []));
-}
-
-/** The walkthrough as steps of an essay: text, figures, footnoted notes, inline questions. */
-export function buildSteps(data: WalkthroughData, guide: Guide | null): EssayStep[] {
-  const diffByPath = new Map(data.files.map((file) => [file.path, file]));
-  const stopByPath = new Map(data.walkthrough.tour.map((stop) => [stop.file, stop]));
-  const inputs = withLeftovers(guide ? chaptersOf(guide) : stopsAsSteps(data.walkthrough.tour), data.files);
-  return inputs.map((input, index) => {
-    const counters = { figures: 0, footnotes: 0 };
-    const files = input.paths.map((path) => essayFile({ path, diff: diffByPath.get(path), stop: stopByPath.get(path) }, index + 1, counters));
-    const questions = questionsIn(files);
-    return {
-      index, title: input.title, whyHere: input.whyHere, oneLiner: input.oneLiner, summary: input.summary, role: input.role, files,
-      minutes: minutesFor(files), questionCount: questions.length,
-      problemCount: questions.filter((question) => question.severity === "problem").length,
-      flowIndexes: flowIndexesIn(input.paths, data.walkthrough.flow),
-    };
-  });
-}
-
-export function stepOfFile(steps: EssayStep[], path: string): number {
-  return steps.findIndex((step) => step.files.some((file) => file.path === path));
+export function figureOf(id: string, file: string, lines: DiffLine[]): Figure {
+  return { id, file, lines, ...newSideRange(lines), questionsAfter: [] };
 }
 
 export type FoldedRun = { kind: "fold"; id: string; lines: DiffLine[]; reason: "unchanged" | "comment" | "far" };
@@ -210,9 +120,10 @@ const LONG_FIGURE = 40;
 const KEPT_AROUND_PIN = 6;
 const LONG_FAR_RUN = 8;
 
-type Run = { start: number; end: number };
+export type Run = { start: number; end: number };
 
-function runsWhere(lines: DiffLine[], matches: (lineIndex: number) => boolean): Run[] {
+/** Stretches of neighbouring lines that all match, as first and last index. */
+export function runsWhere(lines: DiffLine[], matches: (lineIndex: number) => boolean): Run[] {
   const runs: Run[] = [];
   let start = -1;
   lines.forEach((_line, lineIndex) => {
@@ -279,6 +190,10 @@ function problemItems(steps: EssayStep[]): AttentionItem[] {
   }));
 }
 
+function stepOfFile(steps: EssayStep[], path: string): number {
+  return steps.findIndex((step) => step.files.some((file) => file.path === path));
+}
+
 function ideaItems(ideas: HardIdea[], steps: EssayStep[]): AttentionItem[] {
   return ideas.map((idea) => {
     const index = Math.max(0, stepOfFile(steps, idea.file));
@@ -314,30 +229,4 @@ export function startHereOf(story: Story): StartHereLines {
     fix: saved.fix || story.tldr || firstSentence(story.whatItDoes),
     howYouNotice: saved.howYouNotice || story.after,
   };
-}
-
-const ROLE_PLACE: Record<EssayStep["role"], string> = {
-  core: "This is the heart of the change.",
-  "follow-on": "This is what the main change forces elsewhere.",
-  supporting: "This is supporting work: types, tests or settings.",
-};
-
-function joinWithAnd(words: string[]): string {
-  if (words.length <= 1) return words.join("");
-  return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-}
-
-function flowStepName(flow: FlowStep[], flowIndex: number): string {
-  return `${flow[flowIndex].actor}: ${flow[flowIndex].label.replace(/\.$/, "")}`;
-}
-
-/** What this step is for, and its flow steps. */
-export function whereItFits(step: EssayStep, flow: FlowStep[]): string {
-  if (step.whyHere) return step.whyHere;
-  const rolePlace = ROLE_PLACE[step.role];
-  if (step.flowIndexes.length === 0) return rolePlace;
-  const numbers = joinWithAnd(step.flowIndexes.map((flowIndex) => String(flowIndex + 1)));
-  const names = step.flowIndexes.map((flowIndex) => flowStepName(flow, flowIndex)).join(", then ");
-  const stepWord = step.flowIndexes.length === 1 ? "step" : "steps";
-  return `${rolePlace} In "How it runs" this is ${stepWord} ${numbers} of ${flow.length} (${names}).`;
 }

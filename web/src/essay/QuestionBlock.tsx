@@ -288,7 +288,7 @@ export function QuestionBlock({ session, file, question, onShowLines }: BlockPro
         Question · {onShowLines ? <button className="text-link" onClick={onShowLines}>{rangeLabel(rangeOf(question))}</button> : rangeLabel(rangeOf(question))}
         {isSettled ? <button className="q-fold" onClick={fold}>fold</button> : null}
       </div>
-      <p className="q-text">{question.question}</p>
+      <div className="q-text"><Markdown text={question.question} /></div>
       {stage === "idle" && !answer.skipped ? <QuestionLinks actions={actions} /> : null}
       {answer.skipped && stage === "idle" && !hasDecision ? <p className="q-status">Skipped · <button className="text-link" onClick={unskip}>answer it</button></p> : null}
       {stage === "answering" ? <AnsweringBox typed={answer.typed} isSending={sending.isSending} onType={(typed) => save({ typed })} onSend={() => void sending.send()} onCancel={cancelAnswer} /> : null}

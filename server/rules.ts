@@ -3,28 +3,21 @@ import path from "node:path";
 
 import { config } from "./config.ts";
 import { fetchRepoFile } from "./github.ts";
-
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+import { isFreshFile } from "./freshFile.ts";
 
 const SHARED_GUIDES = [
-  { fileName: "universal-STYLEGUIDE.md", repoPath: "docs/universal/STYLEGUIDE.md" },
-  { fileName: "universal-agents-STYLEGUIDE.md", repoPath: "docs/universal/agents/STYLEGUIDE.md" },
+  { fileName: "universal-STYLEGUIDE.md", repoPath: "STYLEGUIDE.md" },
+  { fileName: "universal-agents-STYLEGUIDE.md", repoPath: "agents/STYLEGUIDE.md" },
 ];
 
-const PERSONAL_SECTIONS = [
-  { file: config.personalRulesFile, heading: "# Every function must be easy to read" },
-  { file: config.personalRulesFile, heading: "# Code comments" },
-  { file: config.globalRulesFile, heading: "# Round2POS style guides" },
+// - Repo guides that apply only to some folders.
+const SCREEN_GUIDES = [
+  { folder: "terminal/gui/front-of-house/", guidePath: "docs/agents/ui-foh-style-guide.md" },
+  { folder: "terminal/gui/cameras/", guidePath: "docs/agents/ui-foh-style-guide.md" },
+  { folder: "terminal/gui/back-of-house/", guidePath: "docs/agents/ui-boh-style-guide.md" },
 ];
 
-/** Returns one "# Heading" section of a markdown file. */
-export function extractSection(markdown: string, headingPrefix: string): string {
-  const lines = markdown.split("\n");
-  const start = lines.findIndex((line) => line.startsWith(headingPrefix));
-  if (start === -1) return "";
-  const nextHeading = lines.findIndex((line, index) => index > start && line.startsWith("# "));
-  return lines.slice(start, nextHeading === -1 ? undefined : nextHeading).join("\n").trim();
-}
+const REPO_GUIDE_PATH = "docs/STYLEGUIDE.md";
 
 function readFileOrEmpty(filePath: string): string {
   try {
@@ -34,51 +27,42 @@ function readFileOrEmpty(filePath: string): string {
   }
 }
 
-function isFresh(filePath: string): boolean {
+async function downloadSharedGuide(repoPath: string, target: string): Promise<void> {
   try {
-    return Date.now() - fs.statSync(filePath).mtimeMs < ONE_DAY_MS;
-  } catch {
-    return false;
+    fs.writeFileSync(target, await fetchRepoFile("Round2POS", "r2pos-common-skills", repoPath));
+  } catch (error) {
+    // - Offline keeps the last copy, if any.
+    console.warn(`Could not download the style guide ${repoPath}:`, error);
   }
 }
 
-async function refreshSharedGuide(guide: (typeof SHARED_GUIDES)[number]): Promise<string | undefined> {
+export type RuleText = { name: string; text: string };
+
+async function readSharedGuide(guide: (typeof SHARED_GUIDES)[number]): Promise<RuleText> {
   const target = path.join(config.rulesDir, guide.fileName);
-  if (!isFresh(target)) {
-    try {
-      fs.writeFileSync(target, await fetchRepoFile("Round2POS", "r2pos-common-skills", guide.repoPath));
-    } catch {
-      // - Offline: keep the last copy if any.
-    }
-  }
-  return fs.existsSync(target) ? target : undefined;
+  if (!isFreshFile(target)) await downloadSharedGuide(guide.repoPath, target);
+  return { name: `shared ${guide.repoPath}`, text: readFileOrEmpty(target) };
 }
 
-function writePersonalRules(): string {
-  const target = path.join(config.rulesDir, "personal-readability-rules.md");
-  const sections = PERSONAL_SECTIONS.map((section) => extractSection(readFileOrEmpty(section.file), section.heading));
-  fs.writeFileSync(target, sections.filter(Boolean).join("\n\n"));
-  return target;
+/** Screen guides for the folders these files are in, each once. */
+export function screenGuidesFor(changedPaths: string[]): string[] {
+  const touched = SCREEN_GUIDES.filter(({ folder }) => changedPaths.some((changedPath) => changedPath.startsWith(folder)));
+  return [...new Set(touched.map((guide) => guide.guidePath))];
 }
 
-/** Style guide files Claude should read, the repo's own guide first. */
-export async function collectRuleFiles(worktree: string): Promise<string[]> {
+/** Both personal rules files, whole: headings get renamed, so none is picked by name. */
+export function personalRules(): string {
+  const ruleTexts = [config.personalRulesFile, config.globalRulesFile].map(readFileOrEmpty);
+  return ruleTexts.map((text) => text.trim()).filter(Boolean).join("\n\n");
+}
+
+/** The full text of every guide that applies, the repo's own guide first. */
+export async function collectRules(worktree: string, changedPaths: string[]): Promise<RuleText[]> {
   fs.mkdirSync(config.rulesDir, { recursive: true });
-  const repoGuide = path.join(worktree, "docs", "STYLEGUIDE.md");
-  const sharedGuides = await Promise.all(SHARED_GUIDES.map(refreshSharedGuide));
-  const ruleFiles = [fs.existsSync(repoGuide) ? repoGuide : undefined, ...sharedGuides, writePersonalRules()];
-  return ruleFiles.filter((file): file is string => file !== undefined);
-}
-
-export function teachingRules(): string {
-  const personalRules = readFileOrEmpty(config.personalRulesFile);
-  const globalRules = readFileOrEmpty(config.globalRulesFile);
-  return [
-    extractSection(personalRules, "# Teaching me something"),
-    extractSection(personalRules, "# Never state an inference as fact"),
-    extractSection(globalRules, "# No mannered prose"),
-    extractSection(globalRules, "# Write so anyone can read it"),
-  ].filter(Boolean).join("\n\n");
+  const repoGuides = [REPO_GUIDE_PATH, ...screenGuidesFor(changedPaths)]
+    .map((guidePath) => ({ name: guidePath, text: readFileOrEmpty(path.join(worktree, guidePath)) }));
+  const sharedGuides = await Promise.all(SHARED_GUIDES.map(readSharedGuide));
+  return [...repoGuides, ...sharedGuides].filter((guide) => guide.text !== "");
 }
 
 const DEFAULT_PROFILE = "a developer who reviews a lot of code, much of it written by AI.";
@@ -86,8 +70,4 @@ const DEFAULT_PROFILE = "a developer who reviews a lot of code, much of it writt
 /** Who the reader is, in their own words: the env var first, then the profile file. */
 export function readerProfile(): string {
   return process.env.REVIEW_COACH_ABOUT_ME?.trim() || readFileOrEmpty(config.profileFile).trim() || DEFAULT_PROFILE;
-}
-
-export function publicWritingRules(): string {
-  return extractSection(readFileOrEmpty(config.personalRulesFile), "# What gets posted publicly");
 }

@@ -6,17 +6,21 @@ import type { ExplainChatState } from "../components/ExplainChat.tsx";
 import { useFileViewer } from "../components/FileViewer.tsx";
 import { jumpToLine } from "../jump.ts";
 import { focusQuietly } from "../keys.ts";
-import { lineTextFor, placeLineComments } from "../placeComments.ts";
+import { lineTextFor, placeLineComments, type PlacedComment } from "../placeComments.ts";
 import { diffFingerprint, reviewedStatusOf } from "../reviewedFiles.ts";
 import { useSavedState, type LineComment, type QuestionAnswer, type ReviewState } from "../savedState.ts";
 import { addHistoryStep } from "../scrollHistory.ts";
+import { agentDeskNotesOf, type AgentDeskNote } from "./agentDesk.ts";
 import { focusLine } from "./lineCursor.ts";
-import { stepOfFile, type EssayStep } from "./model.ts";
+import type { Change, EssayStep } from "./model.ts";
+import { withChangesRead, withFileUnreviewed } from "./progress.ts";
+import { changeFor, placeOf, showsFile, showsLine } from "./storySteps.ts";
 
-export type EssayView = { kind: "lede" } | { kind: "step"; index: number } | { kind: "finish" } | { kind: "files" };
+// - step: a moment of the story, and which of its changes.
+export type EssayView = { kind: "lede" } | { kind: "story" } | { kind: "step"; index: number; change: number } | { kind: "finish" } | { kind: "files" };
 
 export const DEFAULT_REVIEW_STATE: ReviewState = {
-  answers: {}, explainChats: {}, lineComments: [], reviewedFiles: {}, summary: "", verdict: null, postedUrl: null,
+  answers: {}, explainChats: {}, lineComments: [], agentDeskDecisions: {}, readChanges: {}, reviewedFiles: {}, summary: "", verdict: null, postedUrl: null, postedDrafts: {},
 };
 
 type ReviewStateSetter = (update: (current: ReviewState) => ReviewState) => void;
@@ -30,17 +34,20 @@ function rangeStartOf(files: DiffFile[], file: string, span: LineSpan): Partial<
   return { startLine: start.line, startSide: start.side, startLineText: lineTextFor(files, file, start.side, start.line) };
 }
 
-function lineCommentActions(setState: ReviewStateSetter, files: DiffFile[]) {
-  const setComments = (update: (comments: LineComment[]) => LineComment[]) =>
-    setState((current) => ({ ...current, lineComments: update(current.lineComments) }));
-  const newComment = (file: string, span: LineSpan, body: string): LineComment => ({
+function newLineComment(files: DiffFile[], file: string, span: LineSpan, body: string): LineComment {
+  return {
     id: crypto.randomUUID(), file, line: span.line, side: span.side, body,
     lineText: lineTextFor(files, file, span.side, span.line),
     ...rangeStartOf(files, file, span),
-  });
+  };
+}
+
+function lineCommentActions(setState: ReviewStateSetter, files: DiffFile[]) {
+  const setComments = (update: (comments: LineComment[]) => LineComment[]) =>
+    setState((current) => ({ ...current, lineComments: update(current.lineComments) }));
   return {
     addLineComment: (file: string, span: LineSpan, body: string) =>
-      setComments((comments) => [...comments, newComment(file, span, body)]),
+      setComments((comments) => [...comments, newLineComment(files, file, span, body)]),
     updateLineComment: (commentId: string, body: string) =>
       setComments((comments) => comments.map((comment) => (comment.id === commentId ? { ...comment, body } : comment))),
     removeLineComment: (commentId: string) =>
@@ -48,15 +55,47 @@ function lineCommentActions(setState: ReviewStateSetter, files: DiffFile[]) {
   };
 }
 
-function reviewedFileActions(state: ReviewState, setState: ReviewStateSetter) {
+function draftOnLineOf(note: AgentDeskNote, comments: PlacedComment[]): PlacedComment | undefined {
+  return comments.find((comment) => comment.file === note.path && comment.line === note.line && comment.side === "RIGHT" && !comment.isOutdated);
+}
+
+/**
+ * The review with an Agent Desk comment added as a draft.
+ * - A line holds one draft, so a second comment joins it.
+ */
+export function withNoteAdded(state: ReviewState, note: AgentDeskNote, files: DiffFile[]): ReviewState {
+  const draft = draftOnLineOf(note, placeLineComments(state.lineComments, files));
+  const joinDraft = (comment: LineComment) => (comment.id === draft?.id ? { ...comment, body: `${comment.body}\n\n${note.body}` } : comment);
+  const lineComments = draft
+    ? state.lineComments.map(joinDraft)
+    : [...state.lineComments, newLineComment(files, note.path, { line: note.line, side: "RIGHT" }, note.body)];
+  return { ...state, lineComments, agentDeskDecisions: { ...state.agentDeskDecisions, [note.decisionKey]: "added" } };
+}
+
+function agentDeskActions(setState: ReviewStateSetter, files: DiffFile[]) {
+  return {
+    addAgentDeskNotes: (notes: AgentDeskNote[]) =>
+      setState((current) => notes.reduce((state, note) => withNoteAdded(state, note, files), current)),
+    dismissAgentDeskNote: (note: AgentDeskNote) =>
+      setState((current) => ({ ...current, agentDeskDecisions: { ...current.agentDeskDecisions, [note.decisionKey]: "dismissed" } })),
+    restoreAgentDeskNote: (note: AgentDeskNote) =>
+      setState((current) => {
+        const { [note.decisionKey]: _dismissed, ...otherDecisions } = current.agentDeskDecisions;
+        return { ...current, agentDeskDecisions: otherDecisions };
+      }),
+  };
+}
+
+function reviewedFileActions(state: ReviewState, setState: ReviewStateSetter, steps: EssayStep[]) {
   const statusOf = (file: DiffFile) => reviewedStatusOf(file, state.reviewedFiles);
   const toggleReviewed = (file: DiffFile) =>
     setState((current) => {
-      const { [file.path]: _previous, ...others } = current.reviewedFiles;
-      const isNowReviewed = reviewedStatusOf(file, current.reviewedFiles) !== "reviewed";
-      return { ...current, reviewedFiles: isNowReviewed ? { ...others, [file.path]: diffFingerprint(file) } : others };
+      const isReviewed = reviewedStatusOf(file, current.reviewedFiles) === "reviewed";
+      if (isReviewed) return withFileUnreviewed(current, file.path, steps);
+      return { ...current, reviewedFiles: { ...current.reviewedFiles, [file.path]: diffFingerprint(file) } };
     });
-  return { statusOf, toggleReviewed };
+  const markRead = (changes: Change[]) => setState((current) => withChangesRead(current, changes, steps));
+  return { statusOf, toggleReviewed, markRead };
 }
 
 function useConcepts(page: PrPageData) {
@@ -88,7 +127,22 @@ function scrollToFileSection(file: string): boolean {
   return true;
 }
 
-/** Goes to the step that holds a file, then to the file or its line. */
+function changeInView(steps: EssayStep[], view: EssayView): Change | undefined {
+  return view.kind === "step" ? steps[view.index]?.changes[view.change] : undefined;
+}
+
+function showsJump(change: Change | undefined, jump: PendingJump): boolean {
+  if (!change) return false;
+  return jump.line === undefined ? showsFile(change, jump.file) : showsLine(change, jump.file, { line: jump.line, side: jump.side ?? "RIGHT" });
+}
+
+/** The screen a jump goes to; undefined when no screen has its file. */
+function changeForJump(steps: EssayStep[], jump: PendingJump): Change | undefined {
+  const point = jump.line === undefined ? undefined : { line: jump.line, side: jump.side ?? "RIGHT" };
+  return changeFor(steps.flatMap((step) => step.changes), jump.file, point);
+}
+
+/** Goes to the change that shows a file or line, then to the line. */
 function useEssayNavigation(steps: EssayStep[], view: EssayView, goTo: (view: EssayView) => void, viewer: ReturnType<typeof useFileViewer>) {
   const pending = useRef<PendingJump | null>(null);
   const land = (jump: PendingJump) => {
@@ -102,11 +156,12 @@ function useEssayNavigation(steps: EssayStep[], view: EssayView, goTo: (view: Es
     afterRender(() => land(jump));
   }, [view]);
   const go = (jump: PendingJump) => {
-    const stepIndex = stepOfFile(steps, jump.file);
-    const isHere = view.kind === "step" && view.index === stepIndex;
-    if (stepIndex === -1 || isHere) return afterRender(() => land(jump));
+    const shown = changeInView(steps, view);
+    const target = showsJump(shown, jump) ? shown : changeForJump(steps, jump);
+    const place = target && placeOf(steps, target);
+    if (!place || target === shown) return afterRender(() => land(jump));
     pending.current = jump;
-    goTo({ kind: "step", index: stepIndex });
+    goTo({ kind: "step", ...place });
   };
   return {
     openFile: (file: string) => go({ file }),
@@ -121,9 +176,10 @@ export function useReviewSession(route: PrRoute, page: PrPageData, files: DiffFi
   const [state, setState] = useSavedState<ReviewState>(route, page.reviewState, DEFAULT_REVIEW_STATE);
   const viewer = useFileViewer();
   const [composer, setComposer] = useState<ComposerTarget | null>(null);
-  const [peek, setPeek] = useState<ReferenceQuery | null>(null);
+  const [peek, setPeek] = useState<(ReferenceQuery & { panel?: "calls" }) | null>(null);
   const { conceptsByKey, saveConcept } = useConcepts(page);
   const navigation = useEssayNavigation(steps, view, goTo, viewer);
+  const agentDeskNotes = agentDeskNotesOf(page, state);
   const jumpToReference = (reference: Reference) => {
     if (peek) focusLine(peek.file, peek.line, peek.side);
     setPeek(null);
@@ -139,7 +195,11 @@ export function useReviewSession(route: PrRoute, page: PrPageData, files: DiffFi
       setState((current) => ({ ...current, explainChats: { ...current.explainChats, [chatKey]: chat } })),
     lineComments: placeLineComments(state.lineComments, files),
     ...lineCommentActions(setState, files),
-    ...reviewedFileActions(state, setState),
+    agentDeskNotes,
+    // - Neither added nor dismissed.
+    openAgentDeskNotes: agentDeskNotes.filter((note) => note.decision === undefined),
+    ...agentDeskActions(setState, files),
+    ...reviewedFileActions(state, setState, steps),
     ...navigation,
   };
 }

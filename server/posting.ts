@@ -48,6 +48,12 @@ function bodyWithUnanchored(body: string, unanchored: ReviewCommentInput[]): str
 
 export async function submitReview(prKey: string, submission: ReviewSubmission): Promise<string> {
   const pr = requirePr(prKey);
+  if (pr.kind === "mine" && submission.event !== "COMMENT") {
+    throw new Error("You can only post comments on your own PR");
+  }
+  if (submission.event === "COMMENT" && !submission.body.trim() && !submission.comments.some((item) => item.body.trim())) {
+    throw new Error("Write a comment before posting");
+  }
   const job = getJob(prKey, "walkthrough");
   if (!job?.builtFor) throw new Error("This PR has no walkthrough to review against");
   const files = (job.data as { files: DiffFile[] }).files;

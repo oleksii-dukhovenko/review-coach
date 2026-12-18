@@ -83,22 +83,43 @@ function isInsideCheckout(worktree: string, file: string | undefined): boolean {
   return fullPath.startsWith(`${path.resolve(worktree)}${path.sep}`);
 }
 
-/** A link the computer's own review-coach-open handler turns into a Neovim window. */
-export function neovimLink(pr: PullRequest, file?: string, line?: number): string {
+export type Editor = "neovim" | "vscode" | "zed";
+
+export function editorLink(pr: PullRequest, file?: string, line?: number, editor: Editor = "neovim"): string {
   const query = new URLSearchParams({ repo: `${pr.owner}/${pr.repo}`, pr: String(pr.number), base: pr.baseRef });
+  // - A fork's branch is not in this repo.
+  if (pr.headRef && !pr.isFromFork) query.set("head", pr.headRef);
   if (file) query.set("file", file);
   if (file && isLineNumber(line)) query.set("line", String(line));
+  if (editor !== "neovim") query.set("editor", editor);
   return `review-coach://open?${query}`;
 }
 
 export type OpenResult = { opened: true } | { link: string };
 
-/** Opens the PR's diff in Neovim: a terminal here, or a link for the browser when running in Docker. */
-export async function openInEditor(pr: PullRequest, file?: string, line?: number): Promise<OpenResult> {
+export function editorArgs(editor: Exclude<Editor, "neovim">, root: string, file?: string, line?: number) {
+  if (!file) return [root];
+  if (!isInsideCheckout(root, file)) throw new Error("That file is outside the checkout");
+  const location = path.resolve(root, file) + (isLineNumber(line) ? `:${line}:1` : "");
+  return editor === "vscode" && isLineNumber(line) ? [root, "--goto", location] : [root, location];
+}
+
+export async function openInEditor(pr: PullRequest, file?: string, line?: number, editor: Editor = "neovim"): Promise<OpenResult> {
+  if (config.neovimMode === "link") return { link: editorLink(pr, file, line, editor) };
+  if (editor !== "neovim") {
+    const { worktree } = await ensureCheckout(pr);
+    const args = editorArgs(editor, worktree, file, line);
+    const child = spawn(editor === "vscode" ? "code" : "zed", args, { detached: true, stdio: "ignore" });
+    await new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("spawn", resolve);
+    });
+    child.unref();
+    return { opened: true };
+  }
   const terminal = pickTerminal();
-  const canOpenHere = config.neovimMode !== "link" && terminal !== undefined && TERMINALS[terminal] !== undefined;
-  if (!canOpenHere) return { link: neovimLink(pr, file, line) };
-  await openTerminalHere(terminal!, pr, file, line);
+  if (!terminal || !Object.hasOwn(TERMINALS, terminal)) return { link: editorLink(pr, file, line) };
+  await openTerminalHere(terminal, pr, file, line);
   return { opened: true };
 }
 

@@ -22,6 +22,16 @@ describe("toSplitRows", () => {
     ]);
   });
 
+  it("aligns a modified call past a deleted comment", () => {
+    const note = { ...deleted(1), text: "// update" };
+    const oldCall = { ...deleted(2), text: 'reporter.SetStatus("old")' };
+    const newCall = { ...added(1), text: 'reporter.SetStatus("new")' };
+    const extra = { ...added(2), text: "check()" };
+    expect(toSplitRows([note, oldCall, newCall, extra])).toEqual([
+      { left: note }, { left: oldCall, right: newCall }, { right: extra },
+    ]);
+  });
+
   it("keeps extra added lines on the right only", () => {
     const rows = toSplitRows([deleted(5), added(5), added(6)]);
     expect(rows.map((row) => [row.left?.text, row.right?.text])).toEqual([

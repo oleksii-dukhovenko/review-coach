@@ -20,11 +20,12 @@ function routeFromHash(hash: string): PrRoute | undefined {
   return match ? { owner: match[1], repo: match[2], number: Number(match[3]) } : undefined;
 }
 
-/** The part after the PR: the lede, a step (1-based in the address), Finish, or all files. */
+/** The part after the PR; steps and changes are 1-based in the address, e.g. "/step/2/3". */
 export function viewFromHash(hash: string): EssayView {
   const rest = hash.replace(/^#\/pr\/[^/]+\/[^/]+\/\d+/, "");
-  const step = rest.match(/^\/step\/(\d+)/);
-  if (step) return { kind: "step", index: Number(step[1]) - 1 };
+  const step = rest.match(/^\/step\/(\d+)(?:\/(\d+))?/);
+  if (step) return { kind: "step", index: Number(step[1]) - 1, change: Number(step[2] ?? 1) - 1 };
+  if (rest.startsWith("/story")) return { kind: "story" };
   if (rest.startsWith("/finish")) return { kind: "finish" };
   if (rest.startsWith("/files") || rest.startsWith("/skim")) return { kind: "files" };
   return { kind: "lede" };
@@ -32,9 +33,8 @@ export function viewFromHash(hash: string): EssayView {
 
 export function hashFor(route: PrRoute, view: EssayView): string {
   const base = `#/pr/${route.owner}/${route.repo}/${route.number}`;
-  if (view.kind === "step") return `${base}/step/${view.index + 1}`;
-  if (view.kind === "finish" || view.kind === "files") return `${base}/${view.kind}`;
-  return base;
+  if (view.kind === "step") return `${base}/step/${view.index + 1}/${view.change + 1}`;
+  return view.kind === "lede" ? base : `${base}/${view.kind}`;
 }
 
 function useHash(): string {

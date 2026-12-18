@@ -3,7 +3,7 @@ import { contentKey } from "../../server/anchors.ts";
 
 export type ReviewedStatus = "reviewed" | "changed" | "unreviewed";
 
-function shortHash(text: string): string {
+export function shortHash(text: string): string {
   let hash = 5381;
   for (let charIndex = 0; charIndex < text.length; charIndex++) hash = ((hash * 33) ^ text.charCodeAt(charIndex)) >>> 0;
   return hash.toString(36);

@@ -2,3 +2,4 @@ node_modules
 web/dist
 .env
 version.json
+compose.override.yaml

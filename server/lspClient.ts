@@ -104,7 +104,7 @@ export class LspClient {
       rootUri,
       workspaceFolders: [{ uri: rootUri, name: "pr" }],
       capabilities: {
-        textDocument: { references: {}, definition: { linkSupport: true }, synchronization: {} },
+        textDocument: { callHierarchy: {}, references: {}, definition: { linkSupport: true }, synchronization: {} },
         workspace: { workspaceFolders: true, configuration: true },
         window: { workDoneProgress: false },
       },

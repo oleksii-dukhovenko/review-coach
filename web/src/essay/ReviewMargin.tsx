@@ -1,65 +1,36 @@
-import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 
 import { api, type ReviewEvent, type WalkthroughData } from "../api.ts";
 import { Markdown } from "../components/basics.tsx";
 import { StillFuzzyArea, useStillFuzzy } from "../components/ExplainChat.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Working } from "../components/Working.tsx";
-import { comboOf, focusQuietly, useWidgetKeys } from "../keys.ts";
+import { comboOf, useWidgetKeys } from "../keys.ts";
 import { allReviewComments, confirmedProblems, summaryWithOutdated, type ConfirmedProblem } from "../pages/FinishPanel.tsx";
 import type { PlacedComment } from "../placeComments.ts";
-import { noteRowId } from "./CodeFigure.tsx";
-import { rangeLabel, rangeOf, type EssayStep, type Footnote } from "./model.ts";
+import { rangeLabel, rangeOf, type Footnote } from "./model.ts";
 import type { ReviewSession } from "./session.ts";
 
-const NOTE_GAP_PX = 18;
-
-export function noteChatKey(file: string, footnote: Footnote): string {
-  return `note:${file}:${footnote.note.conceptKey}:${footnote.note.line}`;
-}
-
-export function footnoteRefId(stepIndex: number, number: number): string {
-  return `fnref-${stepIndex}-${number}`;
-}
-
-function sidenoteId(stepIndex: number, number: number): string {
-  return `sidenote-${stepIndex}-${number}`;
-}
-
-function inlineNoteId(stepIndex: number, number: number): string {
-  return `inline-note-${stepIndex}-${number}`;
-}
-
-function isShown(element: Element | null): element is HTMLElement {
-  return element instanceof HTMLElement && element.getClientRects().length > 0;
-}
-
-/** The note in the margin, or under the paragraph on narrow screens. */
-function shownNote(stepIndex: number, number: number): HTMLElement | null {
-  const marginNote = document.getElementById(sidenoteId(stepIndex, number));
-  return isShown(marginNote) ? marginNote : document.getElementById(inlineNoteId(stepIndex, number));
-}
-
-export function focusNote(stepIndex: number, number: number): void {
-  const note = shownNote(stepIndex, number);
-  if (focusQuietly(note)) note?.scrollIntoView({ block: "nearest" });
+export function noteChatKey(footnote: Footnote): string {
+  return `note:${footnote.file}:${footnote.note.conceptKey}:${footnote.note.line}`;
 }
 
 function isFocusLeaving(event: FocusEvent<HTMLElement>): boolean {
   return !event.currentTarget.contains(event.relatedTarget);
 }
 
-type NoteProps = { session: ReviewSession; id: string; file: string; footnote: Footnote; isHovered: boolean; onHover: (number: number | null) => void };
+type NoteProps = { session: ReviewSession; footnote: Footnote; isHovered: boolean; onHover: (number: number | null) => void };
 
 function alreadySaid(footnote: Footnote): string {
   const { note } = footnote;
   return [note.oneLiner, note.explanation, note.jsExample && `In JS: ${note.jsExample}`].filter(Boolean).join("\n\n");
 }
 
-function Sidenote({ session, id, file, footnote, isHovered, onHover }: NoteProps) {
-  const { note } = footnote;
+/** A note on the code above it; pointing at it lights its lines. */
+export function CodeNote({ session, footnote, isHovered, onHover }: NoteProps) {
+  const { file, note } = footnote;
   const [isOpen, setIsOpen] = useState(false);
-  const chatKey = noteChatKey(file, footnote);
+  const chatKey = noteChatKey(footnote);
   const chat = session.state.explainChats[chatKey];
   const concept = session.conceptsByKey.get(note.conceptKey);
   const range = rangeOf(note);
@@ -79,9 +50,9 @@ function Sidenote({ session, id, file, footnote, isHovered, onHover }: NoteProps
     if (!event.currentTarget.contains(document.activeElement)) onHover(null);
   };
   return (
-    <div id={id} tabIndex={-1} className={`sidenote-card ${isHovered ? "is-hovered" : ""} ${isLearned ? "is-learned" : ""}`}
+    <div className={`sidenote-card ${isHovered ? "is-hovered" : ""} ${isLearned ? "is-learned" : ""}`}
       onMouseEnter={showLines} onMouseLeave={hideLinesOnPointerLeave} onFocus={showLines} onBlur={hideLines}>
-      <div className="sidenote-head"><span className="sidenote-number">{footnote.number}</span><strong>{note.title}</strong></div>
+      <div className="sidenote-head"><strong>{note.title}</strong></div>
       <p className="sidenote-body">{note.oneLiner || note.explanation}</p>
       {isOpen ? (
         <div className="sidenote-more">
@@ -96,71 +67,6 @@ function Sidenote({ session, id, file, footnote, isHovered, onHover }: NoteProps
         <button className="btn btn-ghost btn-small btn-quiet" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>{isOpen ? "Less" : "More"}</button>
       </div>
       <StillFuzzyArea fuzzy={fuzzy} chat={chat} isFuzzy={concept?.status === "fuzzy"} />
-    </div>
-  );
-}
-
-type PlacedNote = { file: string; footnote: Footnote };
-
-/** Each note sits level with its footnote marker, pushed down if the one above runs long. */
-function useNotePositions(stepIndex: number, notes: PlacedNote[], layer: React.RefObject<HTMLDivElement | null>) {
-  const [tops, setTops] = useState<number[]>([]);
-  const measure = () => {
-    const container = layer.current;
-    if (!container) return;
-    const containerTop = container.getBoundingClientRect().top;
-    const noteElements = [...container.querySelectorAll<HTMLElement>(":scope > .sidenote")];
-    let nextFree = 0;
-    const next = notes.map((placed, noteIndex) => {
-      const anchor = document.getElementById(noteRowId(stepIndex, placed.footnote.number)) ?? document.getElementById(footnoteRefId(stepIndex, placed.footnote.number));
-      const wanted = anchor ? anchor.getBoundingClientRect().top - containerTop - 6 : nextFree;
-      const top = Math.max(wanted, nextFree);
-      nextFree = top + (noteElements[noteIndex]?.offsetHeight ?? 0) + NOTE_GAP_PX;
-      return Math.round(top);
-    });
-    setTops((current) => (current.join() === next.join() ? current : next));
-  };
-  useLayoutEffect(() => {
-    measure();
-    const observer = new ResizeObserver(measure);
-    const article = document.querySelector(".essay-article");
-    if (article) observer.observe(article);
-    if (layer.current) observer.observe(layer.current);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  });
-  return tops;
-}
-
-export function Sidenotes({ session, step, hoveredNote, onHoverNote }: { session: ReviewSession; step: EssayStep; hoveredNote: number | null; onHoverNote: (number: number | null) => void }) {
-  const layer = useRef<HTMLDivElement>(null);
-  const notes: PlacedNote[] = step.files.flatMap((file) => file.footnotes.map((footnote) => ({ file: file.path, footnote })));
-  const tops = useNotePositions(step.index, notes, layer);
-  const height = tops.length ? Math.max(...tops) + 400 : 0;
-  return (
-    <div className="sidenote-layer" ref={layer} style={{ minHeight: height }}>
-      {notes.map((placed, noteIndex) => (
-        <div key={`${placed.file}:${placed.footnote.number}`} className="sidenote" style={{ top: tops[noteIndex] ?? 0 }}>
-          <Sidenote session={session} id={sidenoteId(step.index, placed.footnote.number)} file={placed.file} footnote={placed.footnote} isHovered={hoveredNote === placed.footnote.number} onHover={onHoverNote} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** The same notes, under their paragraph, for screens too narrow for a margin. */
-export function InlineNotes({ session, stepIndex, file, footnotes, hoveredNote, onHoverNote }: {
-  session: ReviewSession; stepIndex: number; file: string; footnotes: Footnote[]; hoveredNote: number | null; onHoverNote: (number: number | null) => void;
-}) {
-  if (footnotes.length === 0) return null;
-  return (
-    <div className="inline-notes">
-      {footnotes.map((footnote) => (
-        <Sidenote key={footnote.number} session={session} id={inlineNoteId(stepIndex, footnote.number)} file={file} footnote={footnote} isHovered={hoveredNote === footnote.number} onHover={onHoverNote} />
-      ))}
     </div>
   );
 }
@@ -190,23 +96,6 @@ export function RewriteInPlainWords({ session, data }: { session: ReviewSession;
   );
 }
 
-export function StepFiles({ session, step }: { session: ReviewSession; step: EssayStep }) {
-  const files = step.files.filter((file) => file.diff);
-  if (files.length === 0) return null;
-  return (
-    <div className="step-files-check">
-      <div className="small-caps">Files in this step</div>
-      {files.map((file) => (
-        <label key={file.path} className="file-check" title={file.path}>
-          <input type="checkbox" checked={session.statusOf(file.diff!) === "reviewed"} onChange={() => session.toggleReviewed(file.diff!)} />
-          <span className="mono">{file.path.split("/").at(-1)}</span>
-          {session.statusOf(file.diff!) === "changed" ? <span className="tag tag-accent-2">changed</span> : null}
-        </label>
-      ))}
-    </div>
-  );
-}
-
 type Draft = { key: string; location: string; text: string; status: string; isFromQuestion: boolean; open: () => void };
 
 function lineCommentDraft(comment: PlacedComment, session: ReviewSession): Draft {
@@ -216,17 +105,18 @@ function lineCommentDraft(comment: PlacedComment, session: ReviewSession): Draft
     session.openLine(comment.file, comment.line, comment.side);
     session.setComposer({ file: comment.file, line: comment.line, side: comment.side, startLine: comment.startLine, startSide: comment.startSide });
   };
-  return { key: comment.id, location: `${comment.file.split("/").at(-1)}:${comment.line}`, text: comment.body, status, isFromQuestion: false, open };
+  return { key: `line:${comment.id}`, location: `${comment.file.split("/").at(-1)}:${comment.line}`, text: comment.body, status, isFromQuestion: false, open };
 }
 
 function problemDraft(problem: ConfirmedProblem, session: ReviewSession): Draft {
   const open = () => session.openLine(problem.file, problem.question.line, problem.question.side);
-  return { key: problem.question.id, location: `${problem.file.split("/").at(-1)}:${problem.question.line}`, text: problem.draft, status: "From your answer to Q.", isFromQuestion: true, open };
+  return { key: `question:${problem.question.id}`, location: `${problem.file.split("/").at(-1)}:${problem.question.line}`, text: problem.draft, status: "From your answer to Q.", isFromQuestion: true, open };
 }
 
 export function draftsOf(session: ReviewSession, data: WalkthroughData): Draft[] {
   const problems = confirmedProblems(data.walkthrough, session.state).map((problem) => problemDraft(problem, session));
-  return [...problems, ...session.lineComments.map((comment) => lineCommentDraft(comment, session))];
+  const drafts = [...problems, ...session.lineComments.map((comment) => lineCommentDraft(comment, session))];
+  return drafts.filter((draft) => session.state.postedDrafts?.[draft.key] !== draft.text);
 }
 
 const VERDICTS: { event: ReviewEvent; label: string }[] = [
@@ -235,26 +125,58 @@ const VERDICTS: { event: ReviewEvent; label: string }[] = [
   { event: "REQUEST_CHANGES", label: "Changes" },
 ];
 
-function useSubmit(session: ReviewSession, data: WalkthroughData) {
+function countOf(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** What posting sends, and which Agent Desk comments it leaves out. */
+export function confirmText(verdictLabel: string, commentCount: number, leftOutCount: number): string {
+  const sent = `Post your review to GitHub? ${verdictLabel} with ${countOf(commentCount, "comment")}.`;
+  if (leftOutCount === 0) return sent;
+  return `${sent}\n\nNot included: ${countOf(leftOutCount, "Agent Desk comment")}. Press Cancel to add them first.`;
+}
+
+function verdictLabelOf(event: ReviewEvent): string {
+  return VERDICTS.find((verdict) => verdict.event === event)?.label ?? event;
+}
+
+export function reviewPayload(session: ReviewSession, data: WalkthroughData, selected: Set<string>) {
+  const own = session.page.pr.kind === "mine";
+  const problems = confirmedProblems(data.walkthrough, session.state)
+    .filter((problem) => !own || (selected.has(`question:${problem.question.id}`) && problem.draft.trim()));
+  const lines = session.lineComments.filter((comment) => !own || selected.has(`line:${comment.id}`));
+  return {
+    event: own ? "COMMENT" as const : session.state.verdict ?? "COMMENT",
+    body: summaryWithOutdated(own ? "" : session.state.summary, lines),
+    comments: allReviewComments(problems, lines),
+  };
+}
+
+function useSubmit(session: ReviewSession, payload: ReturnType<typeof reviewPayload>, onPosted: (url: string) => void) {
   const [isPosting, setIsPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { event, comments, body } = payload;
+  const canPost = !isPosting && (event !== "COMMENT" || comments.length > 0 || body.trim() !== "");
   const submit = async () => {
-    if (isPosting) return;
-    const event = session.state.verdict ?? "COMMENT";
-    const comments = allReviewComments(confirmedProblems(data.walkthrough, session.state), session.lineComments);
-    if (!window.confirm(`Post your review to GitHub? ${VERDICTS.find((verdict) => verdict.event === event)?.label} with ${comments.length} comment${comments.length === 1 ? "" : "s"}.`)) return;
+    if (!canPost) return;
+    const prompt = session.page.pr.kind === "mine"
+      ? `Post the selected comments to GitHub on ${session.page.pr.repo}#${session.page.pr.number}?
+
+${countOf(comments.length, "inline comment")}${body ? " plus the outdated notes in the summary" : ""}.`
+      : confirmText(verdictLabelOf(event), comments.length, session.openAgentDeskNotes.length);
+    if (!window.confirm(prompt)) return;
     setIsPosting(true);
     setError(null);
     try {
-      const { url } = await api.submitReview(session.route, { event, body: summaryWithOutdated(session.state.summary, session.lineComments), comments });
-      session.setState((current) => ({ ...current, postedUrl: url }));
+      const { url } = await api.submitReview(session.route, payload);
+      onPosted(url);
     } catch (postError) {
       setError(postError instanceof Error ? postError.message : String(postError));
     } finally {
       setIsPosting(false);
     }
   };
-  return { isPosting, error, submit };
+  return { isPosting, error, submit, canPost };
 }
 
 function DraftItem({ draft }: { draft: Draft }) {
@@ -267,28 +189,24 @@ function DraftItem({ draft }: { draft: Draft }) {
   );
 }
 
-function DraftCount({ count, canPost }: { count: number; canPost: boolean }) {
-  return <>{count} draft{count === 1 ? "" : "s"} · {canPost ? "not yet sent" : "your own PR, nothing is posted"}</>;
-}
-
-type Fold = { isFoldable: boolean; isOpen: boolean; toggle: () => void };
-
-function DraftHeader({ count, canPost, fold }: { count: number; canPost: boolean; fold: Fold }) {
+/** Agent Desk comments that posting would leave out. */
+function LeftOutNotes({ session }: { session: ReviewSession }) {
+  const leftOut = session.openAgentDeskNotes;
+  if (leftOut.length === 0) return null;
   return (
-    <div className="small muted">
-      <DraftCount count={count} canPost={canPost} />
-      {fold.isFoldable ? <> · <button className="text-link" aria-expanded={fold.isOpen} onClick={fold.toggle}>{fold.isOpen ? "hide" : "show"}</button></> : null}
+    <div className="small left-out-notes">
+      {countOf(leftOut.length, "Agent Desk comment")} not in your review · <button className="text-link" onClick={() => session.addAgentDeskNotes(leftOut)}>add all</button>
     </div>
   );
 }
 
-type YourReviewProps = { session: ReviewSession; data: WalkthroughData; canPost: boolean; isDocked?: boolean };
+type YourReviewProps = { session: ReviewSession; data: WalkthroughData };
 
 /** Mod+Enter anywhere in the box submits; submit still asks first. */
-function submitOnModEnter(posting: ReturnType<typeof useSubmit>, canPost: boolean) {
+function submitOnModEnter(posting: ReturnType<typeof useSubmit>) {
   return (event: KeyboardEvent) => {
     const isSubmitKey = comboOf(event.nativeEvent) === "Mod+Enter";
-    if (isSubmitKey && canPost) {
+    if (isSubmitKey && posting.canPost) {
       event.preventDefault();
       void posting.submit();
     }
@@ -296,41 +214,68 @@ function submitOnModEnter(posting: ReturnType<typeof useSubmit>, canPost: boolea
 }
 
 /** Your drafts so far, the verdict, and one button to post them all. */
-export function YourReview({ session, data, canPost, isDocked = true }: YourReviewProps) {
+export function YourReview({ session, data }: YourReviewProps) {
   const drafts = draftsOf(session, data);
-  const posting = useSubmit(session, data);
-  useWidgetKeys("yourReview", canPost);
-  const verdict = session.state.verdict ?? "COMMENT";
-  const isSticky = isDocked && drafts.length > 0;
-  const [isOpen, setIsOpen] = useState(false);
-  // - Docked at the bottom of the margin, the body folds away so it never hides the notes.
-  const fold = { isFoldable: isSticky, isOpen, toggle: () => setIsOpen(!isOpen) };
-  const showsBody = isOpen || !isSticky;
+  const own = session.page.pr.kind === "mine";
+  const [selected, setSelected] = useState(new Set<string>());
+  const chosen = drafts.filter((draft) => selected.has(draft.key) && draft.text.trim());
+  const payload = reviewPayload(session, data, new Set(chosen.map((draft) => draft.key)));
+  const posting = useSubmit(session, payload, (url) => {
+    const sent = Object.fromEntries(chosen.map((draft) => [draft.key, draft.text]));
+    session.setState((current) => ({ ...current, postedUrl: url, postedDrafts: { ...current.postedDrafts, ...sent } }));
+    setSelected(new Set());
+  });
+  useWidgetKeys("yourReview", posting.canPost);
+  const selectable = drafts.filter((draft) => draft.text.trim());
+  const allSelected = selectable.every((draft) => selected.has(draft.key));
+  const toggle = (key: string) => {
+    const next = new Set(selected);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setSelected(next);
+  };
   return (
-    <div className={`your-review ${isSticky ? "is-sticky" : ""}`} id="your-review" onKeyDown={submitOnModEnter(posting, canPost)}>
+    <div className="your-review" id="your-review" onKeyDown={submitOnModEnter(posting)}>
       <div>
-        <div className="your-review-title">{canPost ? "Your review" : "Your notes"}</div>
-        <DraftHeader count={drafts.length} canPost={canPost} fold={fold} />
+        <div className="your-review-title">{own ? "Your drafts" : "Your review"}</div>
+        <div className="small muted">
+          {countOf(drafts.length, "draft")}
+          {own && selectable.length > 0 ? (
+            <button className="text-link select-drafts" disabled={posting.isPosting}
+              onClick={() => setSelected(new Set(allSelected ? [] : selectable.map((draft) => draft.key)))}>
+              {allSelected ? "Clear selection" : "Select all"}
+            </button>
+          ) : null}
+        </div>
+        {!own ? <LeftOutNotes session={session} /> : null}
       </div>
-      {showsBody && drafts.length ? <div className="draft-list">{drafts.map((draft) => <DraftItem key={draft.key} draft={draft} />)}</div> : null}
-      {canPost && showsBody ? (
-        <>
-          <div className="seg" role="radiogroup" aria-label="Verdict">
-            {VERDICTS.map((option) => (
-              <label key={option.event} className="seg-opt">
-                <input type="radio" name="verdict" checked={verdict === option.event}
-                  onChange={() => session.setState((current) => ({ ...current, verdict: option.event }))} />
-                {option.label}
-              </label>
-            ))}
-          </div>
-          <button className="btn btn-primary btn-block" aria-disabled={posting.isPosting} onClick={() => void posting.submit()}>
-            <Icon name="github" /> {posting.isPosting ? "Posting…" : "Submit review"}
-          </button>
-          {posting.error ? <div className="composer-error">Not posted: {posting.error}. Your drafts are saved.</div> : null}
-          {session.state.postedUrl ? <div className="small">Posted and confirmed. <a href={session.state.postedUrl} target="_blank" rel="noreferrer">Open on GitHub</a></div> : null}
-        </>
+      {drafts.length ? (
+        <div className="draft-list">
+          {drafts.map((draft) => own ? (
+            <div className="selectable-draft" key={draft.key}>
+              <input type="checkbox" aria-label={`Post comment on ${draft.location}`} disabled={posting.isPosting || !draft.text.trim()}
+                checked={selected.has(draft.key)} onChange={() => toggle(draft.key)} />
+              <DraftItem draft={draft} />
+            </div>
+          ) : <DraftItem key={draft.key} draft={draft} />)}
+        </div>
       ) : null}
+      {!own ? (
+        <div className="seg" role="radiogroup" aria-label="Verdict">
+          {VERDICTS.map((option) => (
+            <label key={option.event} className="seg-opt">
+              <input type="radio" name="verdict" checked={payload.event === option.event}
+                onChange={() => session.setState((current) => ({ ...current, verdict: option.event }))} />
+              {option.label}
+            </label>
+          ))}
+        </div>
+      ) : null}
+      <button className="btn btn-primary btn-block" disabled={!posting.canPost} onClick={() => void posting.submit()}>
+        <Icon name="github" /> {posting.isPosting ? "Posting…" : own ? "Post selected comments" : "Submit review"}
+      </button>
+      {posting.error ? <div className="composer-error">Could not confirm posting. {posting.error}. Check GitHub before retrying.</div> : null}
+      {session.state.postedUrl ? <div className="small">Last post confirmed. <a href={session.state.postedUrl} target="_blank" rel="noreferrer">Open on GitHub</a></div> : null}
     </div>
   );
 }

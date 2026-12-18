@@ -8,6 +8,11 @@ services:
       REVIEW_COACH_PORT: "4477"
       # The Neovim button opens through review-coach-open on this computer; install.sh sets it up.
       REVIEW_COACH_NEOVIM: link
+      # install.sh mounts these from this computer when they exist.
+      REVIEW_COACH_GLOBAL_RULES_FILE: /host/CLAUDE.md
+      REVIEW_COACH_RULES_FILE: /host/AGENTS.md
+      REVIEW_COACH_PROFILE: /host/profile.md
+      REVIEW_COACH_AGENT_DESK_DB: /host/agent-desk/agent-desk.db
     ports:
       # Only this computer can open it.
       - "127.0.0.1:${REVIEW_COACH_PORT:-4477}:4477"

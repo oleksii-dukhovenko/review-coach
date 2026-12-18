@@ -1,3 +1,5 @@
+import type { Editor } from "../../server/openInEditor.ts";
+import type { AgentDeskComment, AgentDeskReview } from "../../server/agentDesk.ts";
 import type { Concept } from "../../server/concepts.ts";
 import type { AskRecord, JobRecord } from "../../server/db.ts";
 import type { ReviewCommentInput, ReviewEvent } from "../../server/github.ts";
@@ -6,14 +8,14 @@ import type { AutoPrepare, MyPrSection } from "../../server/myPrSections.ts";
 import type { VersionInfo } from "../../server/selfUpdate.ts";
 import type { JobStatus, PrKind, PullRequest } from "../../server/types.ts";
 
-export type { AutoPrepare, MyPrSection, VersionInfo };
+export type { AgentDeskComment, AgentDeskReview, AutoPrepare, MyPrSection, VersionInfo };
 export type { Concept, AskRecord, JobRecord, MainJobKind, ReviewCommentInput, ReviewEvent, PullRequest };
 export type { Walkthrough, Triage, Guide, HardIdea } from "../../server/schemas.ts";
 export type { WalkthroughData, TriageData } from "../../server/walkthrough.ts";
 export type { WalkthroughChange } from "../../server/walkthroughMerge.ts";
 export type { DiffFile, DiffHunk, DiffLine, RemovedSymbol, SymbolUse } from "../../server/types.ts";
-export type { FileView, Reference, ReferenceQuery, ReferenceSearch, Snippet } from "../../server/references.ts";
-import type { FileView, ReferenceQuery, ReferenceSearch, Snippet } from "../../server/references.ts";
+export type { CallFrame, CallSearch, FileView, Reference, ReferenceQuery, ReferenceSearch, Snippet } from "../../server/references.ts";
+import type { CallSearch, FileView, ReferenceQuery, ReferenceSearch, Snippet } from "../../server/references.ts";
 
 export type InboxRow = {
   key: string;
@@ -55,6 +57,8 @@ export type PrPageData = {
   guide: JobRecord | null;
   outOfDate: Record<MainJobKind, boolean>;
   autoUpdate: boolean;
+  // - Null without Agent Desk, or before it finishes this PR.
+  agentDesk: AgentDeskReview | null;
   reviewState: Record<string, unknown>;
   asks: AskRecord[];
   concepts: Concept[];
@@ -81,10 +85,10 @@ function prUrl(route: PrRoute): string {
   return `/api/pr/${route.owner}/${route.repo}/${route.number}`;
 }
 
-// - No file opens the whole PR; a line needs a file.
-function openQuery(file?: string, line?: number): string {
-  if (!file) return "";
-  const query = new URLSearchParams({ file });
+// - Omitted files open the PR checkout.
+function openQuery(editor: Editor, file?: string, line?: number): string {
+  const query = new URLSearchParams({ editor });
+  if (file) query.set("file", file);
   if (line) query.set("line", String(line));
   return `?${query}`;
 }
@@ -110,14 +114,16 @@ export const api = {
   reply: (route: PrRoute, threadId: string, body: string) =>
     requestJson<{ url: string }>("POST", `${prUrl(route)}/reply`, { threadId, body }),
   saveConcept: (concept: Concept) => requestJson<Concept>("POST", "/api/concepts", concept),
+  callers: (route: PrRoute, query: ReferenceQuery) =>
+    requestJson<CallSearch>("GET", `${prUrl(route)}/callers?${queryString(query)}`),
   references: (route: PrRoute, query: ReferenceQuery) =>
     requestJson<ReferenceSearch>("GET", `${prUrl(route)}/references?${queryString(query)}`),
   file: (route: PrRoute, file: string) => requestJson<FileView>("GET", `${prUrl(route)}/file?${new URLSearchParams({ file })}`),
   snippet: (route: PrRoute, file: string, line: number) =>
     requestJson<Snippet>("GET", `${prUrl(route)}/snippet?${new URLSearchParams({ file, line: String(line) })}`),
   rewriteInPlainWords: (route: PrRoute) => requestJson<{ ok: boolean }>("POST", `${prUrl(route)}/plain-words`),
-  openInEditor: (route: PrRoute, file?: string, line?: number) =>
-    requestJson<{ opened?: boolean; link?: string }>("POST", `${prUrl(route)}/open-in-editor${openQuery(file, line)}`),
+  openInEditor: (route: PrRoute, editor: Editor, file?: string, line?: number) =>
+    requestJson<{ opened?: boolean; link?: string }>("POST", `${prUrl(route)}/open-in-editor${openQuery(editor, file, line)}`),
 };
 
 export type AskInput = {
