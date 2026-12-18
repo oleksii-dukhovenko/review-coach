@@ -123,7 +123,7 @@ export function EssayReview({ route, page, view, goTo, actions, banners, extra, 
       {shown.kind === "step" ? <ChangePage key={`${shown.index}:${shown.change}:${steps[shown.index].changes[shown.change].key}`} session={session} data={data} steps={steps} place={shown} goTo={goTo} /> : null}
       {shown.kind === "finish" ? <FinishPage session={session} data={data} steps={steps} goTo={goTo} canGiveVerdict={canGiveVerdict} /> : null}
       {shown.kind === "files" ? <FilesPage session={session} data={data} steps={steps} goTo={goTo} /> : null}
-      <FileViewer route={route} viewer={session.viewer} />
+      <FileViewer session={session} files={data.files} />
     </>
   );
 }

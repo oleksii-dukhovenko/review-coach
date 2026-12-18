@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import { api, type FileView, type PrRoute, type Reference, type ReferenceQuery } from "../api.ts";
+import { api, type DiffFile, type FileView, type PrRoute, type Reference, type ReferenceQuery } from "../api.ts";
+import { CodeFigure } from "../essay/CodeFigure.tsx";
+import type { ReviewSession } from "../essay/session.ts";
+import { wholeFileLines } from "../essay/splitRows.ts";
 import { focusedLineCell, moveLineFocus, type LineMove } from "../essay/lineCursor.ts";
 import { focusQuietly, isFocusLost, useKeys, useLayer } from "../keys.ts";
 import { commentFlags } from "./commentLines.ts";
@@ -211,6 +214,14 @@ function PickerRow({ words, onPick, onClose }: { words: ClickedWord[]; onPick: (
   );
 }
 
+/** Both whole files old beside new, as a card that shows every line: comments, questions and keys work as on the page. */
+function CompareFigure({ view, diff, session, line }: { view: FileView; diff: DiffFile; session: ReviewSession; line: number }) {
+  const figure = useMemo(() => ({
+    id: `drawer:${diff.path}`, file: diff.path, lines: wholeFileLines(view.lines, diff), firstLine: 1, lastLine: view.lines.length, questionsAfter: [],
+  }), [view, diff]);
+  return <CodeFigure figure={figure} diff={diff} session={session} openAt={line} />;
+}
+
 function PeekRow({ route, query, onClose, onJump }: { route: PrRoute; query: ReferenceQuery; onClose: () => void; onJump: (reference: Reference) => void }) {
   return (
     <tr className="viewer-peek">
@@ -219,40 +230,50 @@ function PeekRow({ route, query, onClose, onJump }: { route: PrRoute; query: Ref
   );
 }
 
-/** The whole file at the PR head, opened beside the page. */
-export function FileViewer({ route, viewer }: { route: PrRoute; viewer: FileViewerControls }) {
+/** The whole file at the PR head, opened beside the page; files the PR changes open as old beside new. */
+export function FileViewer({ session, files }: { session: ReviewSession; files: DiffFile[] }) {
+  const { route, viewer } = session;
   const target = viewer.current;
   const panel = useRef<HTMLElement>(null);
   useLayer(panel, { isOpen: target !== undefined, onClose: viewer.close, initialFocus: () => targetRowIn(panel.current), scope: "drawer" });
   if (!target) return null;
-  return <FileViewerPanel key={`${target.file}:${target.line}`} route={route} target={target} viewer={viewer} panel={panel} />;
+  // - Added and deleted files have no other side to compare.
+  const diff = files.find((file) => file.path === target.file && (file.status === "modified" || file.status === "renamed"));
+  return <FileViewerPanel key={`${target.file}:${target.line}`} session={session} target={target} panel={panel} diff={diff} />;
 }
 
-type FileViewerPanelProps = { route: PrRoute; target: FileTarget; viewer: FileViewerControls; panel: RefObject<HTMLElement | null> };
+type FileViewerPanelProps = { session: ReviewSession; target: FileTarget; panel: RefObject<HTMLElement | null>; diff?: DiffFile };
 
-function FileViewerPanel({ route, target, viewer, panel }: FileViewerPanelProps) {
+function viewerHint(isComparing: boolean, changedCount: number) {
+  if (isComparing) return "Old beside new · click a line number to comment, or a wavy line to show folded lines";
+  const changes = changedCount > 0 ? <><span className="legend-swatch changed" /> {changedCount} lines changed by this PR · </> : "This PR does not change this file · ";
+  return <>{changes}Ctrl+click a name, or press r on a line, to follow it</>;
+}
+
+function FileViewerPanel({ session, target, panel, diff }: FileViewerPanelProps) {
+  const { route, viewer } = session;
   const { view, error } = useFileView(route, target.file);
+  const [isComparing, setIsComparing] = useState(diff !== undefined);
   const changedCount = view?.changedLines.length ?? 0;
   useFocusKeptInPanel(panel);
   return (
     <>
       <div className="viewer-backdrop" onClick={viewer.close} />
-      <aside className="viewer" ref={panel} role="dialog" aria-modal="true" aria-label={`File ${target.file}`}>
+      <aside className={isComparing ? "viewer is-comparing" : "viewer"} ref={panel} role="dialog" aria-modal="true" aria-label={`File ${target.file}`}>
         <header className="viewer-header">
           <button disabled={!viewer.canGoBack} onClick={viewer.back} title="Back"><Icon name="arrowLeft" /></button>
           <div className="viewer-title">
             <div className="mono">{target.file}<span className="muted">:{target.line}</span></div>
-            <div className="small muted">
-              {changedCount > 0 ? <><span className="legend-swatch changed" /> {changedCount} lines changed by this PR · </> : "This PR does not change this file · "}
-              Ctrl+click a name, or press r on a line, to follow it
-            </div>
+            <div className="small muted">{viewerHint(isComparing, changedCount)}</div>
           </div>
+          {diff ? <button className="text-link" onClick={() => setIsComparing(!isComparing)}>{isComparing ? "New file only" : "Old beside new"}</button> : null}
           <button onClick={viewer.close} title="Close (Esc)"><Icon name="x" /></button>
         </header>
         <div className="viewer-body">
           {error ? <div className="banner error" style={{ margin: 12 }}>{error}</div> : null}
           {!view && !error ? <div className="muted small" style={{ padding: 16 }}>Opening...</div> : null}
-          {view ? <CodeLines route={route} view={view} targetLine={target.line} onOpen={viewer.open} /> : null}
+          {view && diff && isComparing ? <CompareFigure view={view} diff={diff} session={session} line={target.line} /> : null}
+          {view && !(diff && isComparing) ? <CodeLines route={route} view={view} targetLine={target.line} onOpen={viewer.open} /> : null}
           {view?.isTruncated ? <div className="muted small" style={{ padding: 12 }}>File cut off after 20,000 lines.</div> : null}
         </div>
       </aside>

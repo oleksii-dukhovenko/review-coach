@@ -9,7 +9,8 @@ export type LineMove = "down" | "up" | "left" | "right";
 export type LineSide = "LEFT" | "RIGHT";
 export type LinePoint = { file: string; line: number; side: LineSide };
 
-const FIGURE_CELL = ".fig-half:not(.is-empty)";
+// - Wavy fold rows are halves too, but not lines.
+const FIGURE_CELL = ".fig-half:not(.is-empty):not(.compare-fold)";
 const DRAWER_CELL = ".viewer-code > tbody > tr:not(.viewer-peek)";
 const LINE_CELL = `${FIGURE_CELL}, ${DRAWER_CELL}`;
 
@@ -101,7 +102,7 @@ function pageFigureCells(): HTMLElement[] {
 
 /** The cells a move may reach: the drawer, or the page. */
 function cellsAround(cell: HTMLElement): HTMLElement[] {
-  const drawer = cell.closest(".viewer-code");
+  const drawer = cell.closest(".viewer");
   return drawer ? lineCells(drawer) : pageFigureCells();
 }
 
@@ -156,7 +157,8 @@ export function hasLineOnSide(from: Element, side: CellSide): boolean {
 /** Focuses a figure line by file, line number and side. */
 export function focusLine(file: string, line: number, side: LineSide): boolean {
   const selector = `.code[data-file="${CSS.escape(file)}"][data-line="${line}"][data-side="${side}"]`;
-  const code = document.querySelector(selector);
+  // - An open drawer can show the same line as a card behind it; the drawer's copy is the one in use.
+  const code = document.querySelector(`.viewer ${selector}`) ?? document.querySelector(selector);
   return focusQuietly(code?.closest(".fig-half"));
 }
 

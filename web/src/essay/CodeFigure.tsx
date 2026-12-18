@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import type { DiffFile, DiffLine } from "../api.ts";
 import { linesInSpan, spanBetween, type LinePoint, type LineSpan } from "../../../server/anchors.ts";
@@ -16,7 +16,7 @@ import type { PlacedComment } from "../placeComments.ts";
 import { isNoteAt, type AgentDeskNote } from "./agentDesk.ts";
 import { AgentDeskNoteList } from "./AgentDeskNoteBlock.tsx";
 import { StepContext, stepForLine, type StepFocus } from "./ChangeSteps.tsx";
-import { DiffGutter } from "./DiffGutter.tsx";
+import { CodeStage, DiffGutter, SyncedGutter } from "./DiffGutter.tsx";
 import { Composer } from "./Composer.tsx";
 import { focusedLineCell, focusLine, hasLineOnSide, lineCells, linePointOf, moveLineFocus, type CellSide, type LineMove } from "./lineCursor.ts";
 import {
@@ -38,8 +38,10 @@ type FigureProps = {
   stepFocus?: StepFocus;
   // - Questions open under the lines they ask about.
   showsQuestions?: boolean;
-  // - split: old beside new. unified: one column, deleted lines above added ones.
-  layout?: "split" | "unified";
+  // - split: old beside new. synced: old beside new, each side without blank rows. unified: one column, deleted lines above added ones.
+  layout?: "split" | "synced" | "unified";
+  // - Shown in the Whole file drawer, opened at this new-file line: no file bar, always synced, and that line never folds.
+  openAt?: number;
 };
 
 function footnoteCovering(line: DiffLine, props: FigureProps): number | undefined {
@@ -218,12 +220,45 @@ function SplitRowView({ row, marks }: { row: SplitRow; marks: LineMarks }) {
 
 const FOLD_WORD = { comment: "comment ", unchanged: "unchanged ", far: "more " } as const;
 
-function FoldRow({ count, reason, onOpen }: { count: number; reason: keyof typeof FOLD_WORD; onOpen: () => void }) {
+type FoldProps = { fold: FoldedRun; onOpen: () => void };
+
+function foldWords(count: number, reason: FoldedRun["reason"]): string {
+  return `${count} ${FOLD_WORD[reason]}line${count === 1 ? "" : "s"}`;
+}
+
+function FoldRow({ fold, onOpen }: FoldProps) {
   return (
     <button className="fig-fold" onClick={onOpen}>
       <span className="fig-number">⋯</span>
-      <span>{count} {FOLD_WORD[reason]}line{count === 1 ? "" : "s"} folded — show</span>
+      <span>{foldWords(fold.lines.length, fold.reason)} folded — show</span>
     </button>
+  );
+}
+
+function WavyFold({ count, reason, onOpen }: { count: number; reason: FoldedRun["reason"]; onOpen: () => void }) {
+  if (!count) return <div className="fig-half is-empty" />;
+  const words = foldWords(count, reason);
+  return (
+    <button className="fig-half compare-fold" onClick={onOpen} title={`Show ${words}`} aria-label={`Show ${words}`}>
+      <span className="fig-gutter" />
+      <span className="fig-number">⋯</span>
+      <span className="compare-wave" />
+      <span className="compare-fold-count">{words}</span>
+    </button>
+  );
+}
+
+// - Synced, as in JetBrains: each side with folded lines gets its own wavy line. Folded added or
+//   deleted lines sit on one side only, so that row is part of the change around it.
+function WavyFoldRow({ fold, onOpen }: FoldProps) {
+  const left = fold.lines.filter((line) => line.kind !== "add").length;
+  const right = fold.lines.filter((line) => line.kind !== "del").length;
+  const isChange = fold.lines.some((line) => line.kind !== "ctx");
+  return (
+    <div className="fig-row compare-fold-row" data-change={isChange ? "" : undefined}>
+      <WavyFold count={left} reason={fold.reason} onOpen={onOpen} />
+      <WavyFold count={right} reason={fold.reason} onOpen={onOpen} />
+    </div>
   );
 }
 
@@ -283,6 +318,8 @@ function isPinnedBy(props: FigureProps, drafts: Map<string, PlacedComment>) {
     const isOpenHere = props.session.composer?.file === props.figure.file && isLineAt(line, props.session.composer);
     const isAsked = props.figure.questionsAfter.some((question) => isLineInRange(line, rangeOf(question)));
     if (props.session.peek?.file === props.figure.file && isLineAt(line, props.session.peek)) return true;
+    // - The drawer shows the whole file, so only its unchanged lines fold, as in JetBrains.
+    if (props.openAt !== undefined && (line.kind !== "ctx" || line.newLine === props.openAt)) return true;
     if (props.stepFocus?.steps.some((step) => step.lines.has(line))) return true;
     return footnoteCovering(line, props) !== undefined || drafts.has(lineKey(point)) || isOpenHere || isAsked || agentDeskNotesBelow(line, props).length > 0;
   };
@@ -523,6 +560,7 @@ function FileBar(caption: CaptionProps) {
         <select className="diff-picker" aria-label="Diff layout" value={caption.props.layout}
           onChange={(event) => diffLayout.select(event.target.value)}>
           <option value="split">Side by side</option>
+          <option value="synced">Synced scroll</option>
           <option value="unified">Unified</option>
         </select>
         <CallPicker {...caption.props} />
@@ -534,10 +572,26 @@ function FileBar(caption: CaptionProps) {
   );
 }
 
+const LAYOUT_CLASS = { split: "is-split", synced: "is-split is-synced", unified: "is-unified" } as const;
+
 // - Ctrl+click a name to see its uses.
+/** In the drawer: scrolls the opening line a third of the way down, where the sides meet, and focuses it. */
+function useOpenAt(body: RefObject<HTMLDivElement | null>, props: FigureProps): void {
+  useLayoutEffect(() => {
+    if (props.openAt === undefined) return;
+    const code = body.current?.querySelector(`.code[data-side="RIGHT"][data-line="${props.openAt}"]`);
+    const half = code?.closest<HTMLElement>(".fig-half");
+    const scroller = body.current?.closest<HTMLElement>(".fig-window");
+    if (!half || !scroller) return;
+    scroller.scrollTop = half.closest<HTMLElement>(".fig-row")!.offsetTop - scroller.clientHeight / 3;
+    half.focus({ preventScroll: true });
+  }, []);
+}
+
 export function CodeFigure(input: FigureProps) {
   const focus = useContext(StepContext);
-  const props = { ...input, layout: diffLayout.useValue(), stepFocus: focus };
+  const chosenLayout = diffLayout.useValue();
+  const props = { ...input, layout: input.openAt === undefined ? chosenLayout : "synced" as const, stepFocus: focus };
   const { figure } = props;
   const body = useRef<HTMLDivElement>(null);
   const [isFull, setIsFull] = useState(false);
@@ -548,22 +602,30 @@ export function CodeFigure(input: FigureProps) {
   const items = shownItems(props, figureMarks, isFull, folds.openFolds);
   const marks: LineMarks = { ...figureMarks, tabStop: firstHalfOf(items) };
   useFigureKeys(props, { body, keyPicks, toggleFull });
+  useOpenAt(body, props);
   // - J/K picks drop when focus leaves the figure.
   const dropPicksOnLeave = (event: React.FocusEvent<HTMLDivElement>) => {
     if (isFocusMovingOut(event)) keyPicks.setKeyRange(null);
   };
-  const isUnified = props.layout === "unified";
   const caption: CaptionProps = { props, hasFolds: items.some((item) => item.kind === "fold"), isFull, toggleFull };
+  const sides = <div className="diff-sides"><span>Before</span><span>After</span></div>;
+  const Fold = props.layout === "synced" ? WavyFoldRow : FoldRow;
+  const code = (
+    <div className="fig-body" ref={body} onBlur={dropPicksOnLeave}>
+      {props.layout === "split" ? <DiffGutter /> : null}
+      {props.layout === "synced" ? <SyncedGutter /> : null}
+      {items.map((item) => (isPair(item)
+        ? <SplitRowView key={rowKey(item.row)} row={item.row} marks={marks} />
+        : <Fold key={item.id} fold={item} onOpen={() => folds.openFold(item)} />))}
+    </div>
+  );
   return (
-    <figure className={`code-figure ${isUnified ? "is-unified" : "is-split"}`} id={figure.id}>
-      <FileBar {...caption} />
-      {!isUnified ? <div className="diff-sides"><span>Before</span><span>After</span></div> : null}
-      <div className="fig-body" ref={body} onBlur={dropPicksOnLeave}>
-        {isUnified ? null : <DiffGutter />}
-        {items.map((item) => (isPair(item)
-          ? <SplitRowView key={rowKey(item.row)} row={item.row} marks={marks} />
-          : <FoldRow key={item.id} count={item.lines.length} reason={item.reason} onOpen={() => folds.openFold(item)} />))}
-      </div>
+    <figure className={`code-figure ${LAYOUT_CLASS[props.layout]}`} id={figure.id}>
+      {props.openAt === undefined ? <FileBar {...caption} /> : null}
+      {props.layout === "synced"
+        // - Synced code scrolls in its own window, as in JetBrains: the page's scroll would move the code a frame ahead of the slid side.
+        ? <div className="fig-window"><CodeStage>{sides}{code}</CodeStage></div>
+        : <>{props.layout === "split" ? sides : null}{code}</>}
     </figure>
   );
 }

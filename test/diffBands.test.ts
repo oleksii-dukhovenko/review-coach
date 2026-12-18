@@ -1,5 +1,21 @@
 import { expect, it } from "vitest";
-import { bandPath, mergeBands } from "../web/src/essay/diffBands.ts";
+import { bandPath, mergeBands, sideShifts } from "../web/src/essay/diffBands.ts";
+
+it("moves the shorter side with the longer one until it runs out, then holds it still", () => {
+  // - 2 unchanged lines, 4 added lines facing 1 changed old line, 2 unchanged lines; 10px per line.
+  const blocks = [{ height: 20, left: 20, right: 20 }, { height: 40, left: 10, right: 40 }, { height: 20, left: 20, right: 20 }];
+  expect(sideShifts(blocks, 0)).toEqual({ left: 0, right: 0 });
+  expect(sideShifts(blocks, 20)).toEqual({ left: 0, right: 0 });
+  expect(sideShifts(blocks, 30)).toEqual({ left: 0, right: 0 });
+  expect(sideShifts(blocks, 40)).toEqual({ left: 10, right: 0 });
+  expect(sideShifts(blocks, 60)).toEqual({ left: 30, right: 0 });
+  expect(sideShifts(blocks, 80)).toEqual({ left: 30, right: 0 });
+  expect(sideShifts(blocks, 500)).toEqual({ left: 30, right: 0 });
+});
+
+it("keeps a side with no lines at the top", () => {
+  expect(sideShifts([{ height: 40, left: 0, right: 40 }], 25)).toEqual({ left: 0, right: 0 });
+});
 
 it("joins adjacent insertions and deletions at their opposite points", () => {
   const bands = mergeBands([

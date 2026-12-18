@@ -1080,3 +1080,40 @@ details.more[open] > summary { margin-bottom: 6px; }
 .diff-band.delete { color: var(--del-marker); }
 .diff-band.replace { color: var(--color-accent-700); }
 .diff-band path { fill: currentColor; fill-opacity: .22; stroke: currentColor; stroke-opacity: .65; stroke-width: 1; }
+
+/* - Synced scroll: hatching shows where a side has no lines at this scroll position. */
+.is-synced .fig-row {
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) center / var(--gutter-width) 100% no-repeat,
+    repeating-linear-gradient(135deg, transparent 0 4px, var(--color-border) 4px 5px) var(--color-surface);
+}
+.is-synced .fig-half.is-empty { background: none; }
+.diff-sync-bands { display: block; width: 100%; height: 100%; overflow: visible; }
+/* - The figure clips the 100vw width at its edge. */
+.diff-side-mark { position: absolute; top: -1px; width: 100vw; height: 2px; opacity: .65; }
+.diff-side-mark.insert { right: 100%; background: var(--add-marker); }
+.diff-side-mark.delete { left: 100%; background: var(--del-marker); }
+
+/* - Old beside new in the file drawer: the drawer is the still frame the sides slide in. */
+.viewer.is-comparing { width: min(1600px, 96vw); }
+/* - In the drawer the card fills the body and its own window scrolls, not the body. */
+.viewer.is-comparing .viewer-body { overflow: hidden; }
+.viewer-body > .code-figure { margin: 0; border: 0; border-radius: 0; height: 100%; }
+.viewer-body > .code-figure > .fig-window { max-height: none; height: 100%; }
+/* - The stage stays pinned while its box scrolls the spacer around it; script sets its height and scroll. */
+.code-stage { position: sticky; top: 0; overflow: hidden; }
+.code-stage > .diff-sides { position: sticky; top: 0; z-index: 2; }
+/* - A synced card's own scrolling window; a card that fits never moves. */
+.fig-window { max-height: 70vh; overflow-y: auto; overscroll-behavior: auto; }
+.compare-fold {
+  all: unset; box-sizing: border-box; display: grid; grid-template-columns: 18px 38px minmax(0, 1fr) auto; align-items: center;
+  cursor: pointer; background: var(--color-card); color: var(--color-text-muted);
+}
+.compare-fold:hover { background: var(--color-accent-100); }
+.compare-fold:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.compare-fold-count { font: 11px var(--font-body); padding-right: 12px; }
+.compare-wave {
+  height: 8px; margin-right: 12px; background: currentColor; opacity: .55;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M0 4 Q3 0 6 4 T12 4' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x center / 12px 8px;
+}
+.diff-fold-link { fill: none; stroke: var(--color-text-muted); stroke-opacity: .55; stroke-width: 1; }
