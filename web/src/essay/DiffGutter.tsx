@@ -88,7 +88,8 @@ function halfHeight(half: HTMLElement): number {
 function addRow(segment: Segment, row: HTMLElement): void {
   const isChange = row.hasAttribute("data-change");
   const halves = { left: row.firstElementChild as HTMLElement, right: row.lastElementChild as HTMLElement };
-  if (row.classList.contains("compare-fold-row")) segment.links.push({ height: row.offsetHeight, leftTop: segment.left, rightTop: segment.right });
+  // - Only a fold of unchanged lines has a wavy line on both sides to join.
+  if (row.classList.contains("compare-fold-row") && !isChange) segment.links.push({ height: row.offsetHeight, leftTop: segment.left, rightTop: segment.right });
   let block = segment.blocks.at(-1);
   if (block?.isChange !== isChange) {
     block = { isChange, height: 0, left: 0, right: 0, leftTop: segment.left, rightTop: segment.right };

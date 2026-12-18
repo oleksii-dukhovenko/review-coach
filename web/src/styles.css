@@ -1096,7 +1096,10 @@ details.more[open] > summary { margin-bottom: 6px; }
 
 /* - Old beside new in the file drawer: the drawer is the still frame the sides slide in. */
 .viewer.is-comparing { width: min(1600px, 96vw); }
-.compare-view.code-figure { margin: 0; border: 0; border-radius: 0; overflow: visible; }
+/* - In the drawer the card fills the body and its own window scrolls, not the body. */
+.viewer.is-comparing .viewer-body { overflow: hidden; }
+.viewer-body > .code-figure { margin: 0; border: 0; border-radius: 0; height: 100%; }
+.viewer-body > .code-figure > .fig-window { max-height: none; height: 100%; }
 /* - The stage stays pinned while its box scrolls the spacer around it; script sets its height and scroll. */
 .code-stage { position: sticky; top: 0; overflow: hidden; }
 .code-stage > .diff-sides { position: sticky; top: 0; z-index: 2; }
