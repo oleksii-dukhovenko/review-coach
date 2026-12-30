@@ -34,7 +34,7 @@ const LOCK = fileFrom(`diff --git a/go.sum b/go.sum
 const question = {
   id: "q1", line: 12, endLine: 12, side: "RIGHT" as const, question: "Did you notice?", because: "b", example: "e",
   severity: "problem" as const, source: "logic" as const, suggestedComment: "c",
-  proof: { status: "proven" as const, file: "order.go", line: 12, side: "RIGHT" as const, note: "" },
+  proof: { file: "order.go", line: 12, side: "RIGHT" as const },
 };
 
 const note = { line: 12, endLine: 12, side: "RIGHT" as const, kind: "syntax" as const, conceptKey: "tax", title: "Tax", oneLiner: "o", explanation: "e", jsExample: "" };

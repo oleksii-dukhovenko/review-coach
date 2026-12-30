@@ -86,6 +86,13 @@ function ShouldExistCard({ shouldExist }: { shouldExist: ShouldExist | undefined
   );
 }
 
+/** What the fact check removed, or that this review never had one. */
+export function factCheckText(leftOut: number | undefined): string {
+  if (leftOut === undefined) return "This review was written before fact checking. Choose Start over to have every claim checked.";
+  if (leftOut === 0) return "A second Claude checked every claim against the code.";
+  return `A second Claude checked every claim against the code. ${leftOut} it could not prove ${leftOut === 1 ? "was" : "were"} left out.`;
+}
+
 const RISK_LABEL: Record<AttentionRisk, string> = { problem: "Problem", hard: "Look closely", low: "Low risk" };
 
 function AttentionList({ items, goTo }: { items: AttentionItem[]; goTo: (view: EssayView) => void }) {
@@ -271,6 +278,7 @@ export function LedePage({ session, data, steps, goTo, actions, banners, extra, 
       <div className="lede-grid">
         <SkipToReadingPlan />
         <div className="lede-main">
+          <p className="small muted">{factCheckText(data.leftOut)}</p>
           <StartHereCard story={data.walkthrough.story} />
           <ShouldExistCard shouldExist={data.walkthrough.shouldExist} />
           <StoryMap route={session.route} walkthrough={data.walkthrough} files={data.files} onOpenLine={session.openLine}

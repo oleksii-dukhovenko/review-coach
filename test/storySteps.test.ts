@@ -50,7 +50,7 @@ const MENU = fileFrom(`diff --git a/menu.ts b/menu.ts
 const question = {
   id: "q1", line: 8, endLine: 8, side: "RIGHT" as const, question: "", because: "", example: "",
   severity: "problem" as const, source: "logic" as const, suggestedComment: "",
-  proof: { status: "proven" as const, file: "popup.ts", line: 8, side: "RIGHT" as const, note: "" },
+  proof: { file: "popup.ts", line: 8, side: "RIGHT" as const },
 };
 
 const data = {

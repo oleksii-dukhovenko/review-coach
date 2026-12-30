@@ -152,7 +152,7 @@ function ThreadCard({ route, page, thread, verdict, reply, onReplyChange }: Thre
         {verdict ? <span className={`chip ${verdict.verdict}`}>{VERDICT_LABEL[verdict.verdict]}</span> : <span className="chip">New since prepared</span>}
         <span className="mono small" title={location}>{location.split("/").at(-1)}</span>
         <span className="small muted">from {thread.comments[0]?.author}</span>
-        {verdict ? <ProofBadge proof={verdict.proof} /> : null}
+        {verdict && verdict.verdict !== "unsure" ? <ProofBadge proof={verdict.proof} /> : null}
       </div>
       {verdict ? null : <ReviewerComments thread={thread} />}
       {verdict ? (

@@ -14,8 +14,10 @@ import { rewriteInPlainWords } from "./plainWords.ts";
 import { replyToThread, submitReview, type ReviewSubmission } from "./posting.ts";
 import { enqueue, isPaused, resumeQueue } from "./queue.ts";
 import { findCallers, findReferences, isIdentifier, readFileView, readSnippet, warmUpForPr, type ReferenceQuery } from "./references.ts";
+import { hideGuessedQuestions, hideGuessedVerdicts, withData, type SavedAnswers } from "./savedGuesses.ts";
 import { checkForUpdate, startUpdate, versionInfo } from "./selfUpdate.ts";
 import { prKeyOf, type PullRequest } from "./types.ts";
+import type { TriageData, WalkthroughData } from "./walkthrough.ts";
 
 function mainJobs(pr: PullRequest) {
   return mainJobKinds(pr).map((kind) => ({ kind, job: getJob(pr.key, kind) }));
@@ -111,16 +113,17 @@ export function buildRoutes(): Hono {
   api.get(prPath, (context) => {
     const pr = requirePr(context);
     warmUpForPr(pr);
+    const reviewState = getReviewState(pr.key) as { answers?: SavedAnswers };
     return context.json({
       pr,
       jobKinds: mainJobKinds(pr),
-      walkthrough: getJob(pr.key, "walkthrough") ?? null,
-      triage: getJob(pr.key, "triage") ?? null,
+      walkthrough: withData<WalkthroughData>(getJob(pr.key, "walkthrough"), (data) => hideGuessedQuestions(data, reviewState.answers)),
+      triage: withData<TriageData>(getJob(pr.key, "triage"), hideGuessedVerdicts),
       guide: getJob(pr.key, "guide") ?? null,
       outOfDate: { walkthrough: isKindOutOfDate(pr, "walkthrough"), triage: isKindOutOfDate(pr, "triage") },
       autoUpdate: isAutoUpdateOn(pr.key),
       agentDesk: readAgentDeskReview(pr.url),
-      reviewState: getReviewState(pr.key), asks: listAsks(pr.key), concepts: listConcepts(),
+      reviewState, asks: listAsks(pr.key), concepts: listConcepts(),
     });
   });
 

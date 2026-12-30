@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import readline from "node:readline";
 
 import { config } from "./config.ts";
@@ -63,6 +64,26 @@ export async function runClaudeJson(options: JsonRunOptions): Promise<unknown> {
   const result = parseResultLine(output.stdout, output.stderr);
   if (result.is_error || result.structured_output === undefined) throw failureFor(result);
   return result.structured_output;
+}
+
+export type BuiltJob<T> = { data: T; sessionId: string };
+
+type ClaudeCall<T> = { cwd: string; prompt: string; jsonSchema: object; parse: (raw: unknown) => T; addDirs: string[] };
+
+/** Asks Claude, retrying once if the answer has the wrong shape. */
+export async function askClaudeWithRetry<T>(call: ClaudeCall<T>): Promise<BuiltJob<T>> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const sessionId = randomUUID();
+    try {
+      const raw = await runClaudeJson({ ...call, sessionId });
+      return { data: call.parse(raw), sessionId };
+    } catch (error) {
+      if (error instanceof UsageLimitError) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
 }
 
 type StreamEvent = {

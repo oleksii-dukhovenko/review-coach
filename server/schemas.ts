@@ -2,13 +2,7 @@ import { z } from "zod";
 
 const side = z.enum(["RIGHT", "LEFT"]).describe("RIGHT = new file line numbers, LEFT = deleted lines in the old file");
 
-const proof = z.object({
-  status: z.enum(["proven", "guess"]).describe("proven only if you read the code at file:line and it shows the claim"),
-  file: z.string(),
-  line: z.number().int(),
-  side,
-  note: z.string().describe("Empty unless the check downgraded this claim"),
-});
+const proof = z.object({ file: z.string(), line: z.number().int(), side }).describe("The line you read that shows the claim");
 
 const glossaryEntry = z.object({ term: z.string(), meaning: z.string().describe("Max 12 words. Plain words.") });
 
@@ -257,6 +251,27 @@ const threadVerdict = z.object({
 export const triageSchema = z.object({ threads: z.array(threadVerdict) });
 
 export type Triage = z.infer<typeof triageSchema>;
+export type ThreadVerdict = z.infer<typeof threadVerdict>;
+
+const evidence = z.object({
+  file: z.string().describe("Repo path of the code, or the exact name of one of the documents given"),
+  line: z.number().int(),
+  side,
+  quote: z.string().describe("Copied character for character from one line of that file, long enough to be recognizable. Checked by a program."),
+});
+
+const claimVerdict = z.object({
+  id: z.string().describe("The claim id, exactly as given"),
+  verdict: z.enum(["confirmed", "corrected", "unproven"]),
+  evidence: z.array(evidence).describe("One quote per step of the proof. Empty only for unproven."),
+  corrections: z.array(z.object({ name: z.string().describe("The text's name, as given"), text: z.string().describe("The whole corrected text") }))
+    .describe("Only for corrected: the texts that change. Empty otherwise."),
+});
+
+export const factCheckSchema = z.object({ claims: z.array(claimVerdict).describe("Exactly one per claim id") });
+
+export type Evidence = z.infer<typeof evidence>;
+export type ClaimVerdict = z.infer<typeof claimVerdict>;
 
 /** Claude's schema check rejects the "$schema" key zod adds. */
 function toClaudeJsonSchema(schema: z.ZodType): object {
@@ -268,4 +283,5 @@ export const walkthroughJsonSchema = toClaudeJsonSchema(walkthroughSchema);
 export const walkthroughUpdateJsonSchema = toClaudeJsonSchema(walkthroughUpdateSchema);
 export const triageJsonSchema = toClaudeJsonSchema(triageSchema);
 export const guideJsonSchema = toClaudeJsonSchema(guideSchema);
+export const factCheckJsonSchema = toClaudeJsonSchema(factCheckSchema);
 export const plainWordsJsonSchema = toClaudeJsonSchema(plainWordsSchema);

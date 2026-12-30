@@ -9,7 +9,7 @@ import { slugFromRemoteUrl } from "../server/checkout.ts";
 import { noteFileName } from "../server/concepts.ts";
 import { isLineInDiff, parseUnifiedDiff } from "../server/diff.ts";
 import { tagFile, tagFiles } from "../server/fileTags.ts";
-import { checkProof, lineCounterFor } from "../server/proofCheck.ts";
+import { findInCode, lineOfQuote, sourceReaderFor } from "../server/proofCheck.ts";
 import { findRemovedDeclarations, traceRemovedCode } from "../server/removedCode.ts";
 
 const SAMPLE_PATCH = `diff --git a/server/order.go b/server/order.go
@@ -139,15 +139,22 @@ describe("traceRemovedCode", () => {
   });
 });
 
-describe("checkProof", () => {
-  it("turns a proven claim with a missing line into a guess", async () => {
+describe("findInCode", () => {
+  it("finds a quote on either side, and nothing that is not there", async () => {
     const { repoDir, baseSha } = makeRepoWithRemovedFunction();
-    const countLines = lineCounterFor(repoDir, baseSha);
-    const proof = { status: "proven" as const, file: "main.go", line: 3, side: "RIGHT" as const, note: "" };
-    expect((await checkProof(proof, countLines)).status).toBe("proven");
-    expect((await checkProof({ ...proof, line: 99 }, countLines)).status).toBe("guess");
-    expect((await checkProof({ ...proof, file: "nope.go" }, countLines)).status).toBe("guess");
-    expect((await checkProof({ ...proof, file: "lib.go", line: 4, side: "LEFT" }, countLines)).status).toBe("proven");
+    const readSource = sourceReaderFor(repoDir, baseSha);
+    const deleted = { file: "main.go", line: 9, side: "LEFT" as const, quote: "var value = oldHelper()" };
+    expect(await findInCode(deleted, readSource)).toEqual({ file: "main.go", line: 3, side: "LEFT" });
+    expect(await findInCode({ ...deleted, side: "RIGHT" }, readSource)).toBeUndefined();
+    expect(await findInCode({ ...deleted, side: "RIGHT", quote: "package lib" }, readSource)).toEqual({ file: "main.go", line: 1, side: "RIGHT" });
+    expect(await findInCode({ ...deleted, file: "nope.go" }, readSource)).toBeUndefined();
+    expect(await findInCode({ ...deleted, side: "RIGHT", file: "../../../etc/passwd", quote: "root:x:0" }, readSource)).toBeUndefined();
+  });
+
+  it("picks the match nearest the claimed line and refuses tiny quotes", () => {
+    const text = "return nil\n}\nother\nreturn nil\n}";
+    expect(lineOfQuote(text, "return nil", 5)).toBe(4);
+    expect(lineOfQuote(text, "}", 2)).toBeUndefined();
   });
 });
 

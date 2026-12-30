@@ -45,7 +45,7 @@ function question(id: string, line: number) {
   return {
     id, line, endLine: line, side: "RIGHT" as const, question: "Did you notice?", because: "b", example: "e",
     severity: "problem" as const, source: "logic" as const, suggestedComment: "c",
-    proof: { status: "proven" as const, file: "order.go", line, side: "RIGHT" as const, note: "" },
+    proof: { file: "order.go", line, side: "RIGHT" as const },
   };
 }
 

@@ -1,19 +1,21 @@
 import { randomUUID } from "node:crypto";
 
-import { ensureCheckout } from "./checkout.ts";
-import { runClaudeJson, UsageLimitError } from "./claude.ts";
+import { ensureCheckout, type Checkout } from "./checkout.ts";
+import { askClaudeWithRetry, type BuiltJob } from "./claude.ts";
 import { config } from "./config.ts";
 import { readInterdiff, readPrDiff } from "./diff.ts";
 import { tagFiles } from "./fileTags.ts";
-import { checkProof, lineCounterFor } from "./proofCheck.ts";
+import { factCheck, type FactChecked } from "./factCheck.ts";
+import { sourceReaderFor } from "./proofCheck.ts";
 import { threadStamps } from "./jobKinds.ts";
-import { guidePrompt, triagePrompt, walkthroughPrompt, walkthroughUpdatePrompt } from "./prompts.ts";
+import { guidePrompt, triagePrompt, walkthroughPrompt, walkthroughUpdatePrompt, type NamedText } from "./prompts.ts";
 import { readTicket } from "./linearTicket.ts";
 import { traceRemovedCode } from "./removedCode.ts";
 import { collectReviewContext } from "./reviewContext.ts";
+import { personalRules, type RuleText } from "./rules.ts";
 import {
   guideJsonSchema, guideSchema, triageJsonSchema, triageSchema, walkthroughJsonSchema, walkthroughSchema,
-  walkthroughUpdateJsonSchema, walkthroughUpdateSchema, type Guide, type Triage, type Walkthrough, type WalkthroughUpdate,
+  walkthroughUpdateJsonSchema, walkthroughUpdateSchema, type Guide, type ThreadVerdict, type Triage, type Walkthrough, type WalkthroughUpdate,
 } from "./schemas.ts";
 import type { DiffFile, PullRequest, RemovedSymbol, ReviewThread } from "./types.ts";
 import { mergeUpdate, planUpdate, type UpdatePlan, type WalkthroughChange } from "./walkthroughMerge.ts";
@@ -26,47 +28,55 @@ export type WalkthroughData = {
   // - True once every note, and every question, follows the plain-words rules.
   plainNotes?: boolean;
   plainQuestions?: boolean;
+  // - How many claims the fact check removed; missing on reviews it never saw.
+  leftOut?: number;
 };
 
 export type TriageData = { triage: Triage; files: DiffFile[] };
 
-export type BuiltJob<T> = { data: T; sessionId: string };
+type ReviewDocuments = { rules?: RuleText[]; ticket?: string };
 
-type ClaudeCall<T> = { cwd: string; prompt: string; jsonSchema: object; parse: (raw: unknown) => T; addDirs: string[] };
-
-/** Asks Claude, retrying once if the answer has the wrong shape. */
-async function askClaudeWithRetry<T>(call: ClaudeCall<T>): Promise<BuiltJob<T>> {
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const sessionId = randomUUID();
-    try {
-      const raw = await runClaudeJson({ ...call, sessionId });
-      return { data: call.parse(raw), sessionId };
-    } catch (error) {
-      if (error instanceof UsageLimitError) throw error;
-      lastError = error;
-    }
-  }
-  throw lastError;
+/** The texts besides code that a claim may quote. */
+function documentsFor(pr: PullRequest, { rules = [], ticket = "" }: ReviewDocuments): NamedText[] {
+  const comments = pr.openThreads.flatMap((thread) => thread.comments.map((comment) => comment.body)).join("\n");
+  const documents = [
+    { name: "pr_title", text: pr.title },
+    { name: "pr_description", text: pr.body },
+    { name: "pr_ticket", text: ticket },
+    { name: "pr_comments", text: comments },
+    { name: "reader_rules", text: personalRules() },
+    ...rules,
+  ];
+  return documents.filter((document) => document.text !== "");
 }
 
-async function checkWalkthroughProofs(walkthrough: Walkthrough, countLines: ReturnType<typeof lineCounterFor>): Promise<Walkthrough> {
-  const tour = await Promise.all(
-    walkthrough.tour.map(async (stop) => ({
-      ...stop,
-      questions: await Promise.all(
-        stop.questions.map(async (question) => ({ ...question, proof: await checkProof(question.proof, countLines) })),
-      ),
-    })),
-  );
-  return { ...walkthrough, tour };
+type CheckInput = { pr: PullRequest; checkout: Checkout; files: DiffFile[] } & ReviewDocuments;
+
+function checkFacts<T>(data: T, { pr, checkout, files, rules, ticket }: CheckInput): Promise<FactChecked<T>> {
+  const readSource = sourceReaderFor(checkout.worktree, checkout.mergeBase);
+  return factCheck(data, { pr, files, worktree: checkout.worktree, readSource, documents: documentsFor(pr, { rules, ticket }) });
 }
 
-async function checkTriageProofs(triage: Triage, countLines: ReturnType<typeof lineCounterFor>): Promise<Triage> {
-  const threads = await Promise.all(
-    triage.threads.map(async (thread) => ({ ...thread, proof: await checkProof(thread.proof, countLines) })),
-  );
-  return { threads };
+/** A thread whose verdict could not be proven: you decide, with no ready-made reply. */
+export function unprovenThread(thread: ThreadVerdict): ThreadVerdict {
+  const why = "The code did not prove this comment right or wrong. Read it yourself before you answer.";
+  return { ...thread, verdict: "unsure", meaning: "Not explained: the explanation could not be proven.", why, example: "", draftReply: "", proposedFix: "" };
+}
+
+/** Every thread stays, since each one still needs your answer. */
+async function checkTriage(triage: Triage, input: CheckInput): Promise<BuiltJob<Triage>> {
+  const checked = await checkFacts(triage, input);
+  const provenById = new Map(checked.data.threads.map((thread) => [thread.threadId, thread]));
+  const threads = triage.threads.map((thread) => provenById.get(thread.threadId) ?? unprovenThread(thread));
+  return { data: { threads }, sessionId: checked.sessionId };
+}
+
+/** The walkthrough with every claim checked against the PR's code. */
+export async function checkWalkthrough(pr: PullRequest, data: WalkthroughData): Promise<BuiltJob<WalkthroughData>> {
+  const checkout = await ensureCheckout(pr);
+  const context = await collectReviewContext(pr, checkout.worktree, data.files.map((file) => file.path));
+  const checked = await checkFacts(data.walkthrough, { pr, checkout, files: data.files, ...context });
+  return { data: { ...data, walkthrough: checked.data, leftOut: checked.leftOut }, sessionId: checked.sessionId };
 }
 
 async function readTaggedDiff(worktree: string, mergeBase: string, pr: PullRequest): Promise<DiffFile[]> {
@@ -85,8 +95,7 @@ export async function buildWalkthrough(pr: PullRequest): Promise<BuiltJob<Walkth
     parse: (raw) => walkthroughSchema.parse(raw),
     addDirs: [config.conceptsDir],
   });
-  const walkthrough = await checkWalkthroughProofs(built.data, lineCounterFor(checkout.worktree, checkout.mergeBase));
-  return { data: { walkthrough, files, removed, plainNotes: true, plainQuestions: true }, sessionId: built.sessionId };
+  return checkWalkthrough(pr, { walkthrough: built.data, files, removed, plainNotes: true, plainQuestions: true });
 }
 
 export async function buildTriage(pr: PullRequest): Promise<BuiltJob<TriageData>> {
@@ -99,8 +108,8 @@ export async function buildTriage(pr: PullRequest): Promise<BuiltJob<TriageData>
     parse: (raw) => triageSchema.parse(raw),
     addDirs: [config.conceptsDir],
   });
-  const triage = await checkTriageProofs(built.data, lineCounterFor(checkout.worktree, checkout.mergeBase));
-  return { data: { triage, files }, sessionId: built.sessionId };
+  const checked = await checkTriage(built.data, { pr, checkout, files });
+  return { data: { triage: checked.data, files }, sessionId: checked.sessionId };
 }
 
 export type PreviousBuild<T> = { data: T; builtFor: string; sessionId: string | null };
@@ -128,7 +137,15 @@ async function askForUpdate(context: UpdateContext, plan: UpdatePlan): Promise<B
   });
 }
 
-/** Redoes only files whose changes changed; keeps every other stop and its question ids. */
+function withLatestSummary(changes: WalkthroughChange[], provenSummary: string): WalkthroughChange[] {
+  const summary = provenSummary || "New commits changed the files below.";
+  return changes.map((change, changeIndex) => (changeIndex === changes.length - 1 ? { ...change, summary } : change));
+}
+
+/**
+ * Rewrites only files whose changes changed, then checks every claim again.
+ * - A change in one file can make a note on another wrong.
+ */
 export async function updateWalkthrough(pr: PullRequest, previous: PreviousBuild<WalkthroughData>): Promise<BuiltJob<WalkthroughData>> {
   const checkout = await ensureCheckout(pr);
   const files = await readTaggedDiff(checkout.worktree, checkout.mergeBase, pr);
@@ -138,8 +155,12 @@ export async function updateWalkthrough(pr: PullRequest, previous: PreviousBuild
   const asked = plan.redo.length > 0 ? await askForUpdate(context, plan) : undefined;
   const change = { fromSha: previous.builtFor, toSha: pr.headSha, at: new Date().toISOString() };
   const merged = mergeUpdate({ previous: previous.data, plan, update: asked?.data, newFiles: files, removed, change, idPrefix: updateIdPrefix(pr) });
-  const walkthrough = await checkWalkthroughProofs(merged.walkthrough, lineCounterFor(checkout.worktree, checkout.mergeBase));
-  return { data: { ...merged, walkthrough, plainNotes: previous.data.plainNotes, plainQuestions: previous.data.plainQuestions }, sessionId: asked?.sessionId ?? previous.sessionId ?? randomUUID() };
+  const toCheck = { walkthrough: merged.walkthrough, sinceLastTime: asked?.data.sinceLastTime ?? "" };
+  const reviewContext = await collectReviewContext(pr, checkout.worktree, files.map((file) => file.path));
+  const checked = await checkFacts(toCheck, { pr, checkout, files, ...reviewContext });
+  const changes = asked ? withLatestSummary(merged.changes ?? [], checked.data.sinceLastTime) : merged.changes;
+  const { plainNotes, plainQuestions } = previous.data;
+  return { data: { ...merged, walkthrough: checked.data.walkthrough, changes, plainNotes, plainQuestions, leftOut: checked.leftOut }, sessionId: checked.sessionId };
 }
 
 function threadsNeedingTriage(pr: PullRequest, previousFingerprint: string): ReviewThread[] {
@@ -170,7 +191,8 @@ function flowStoryOf(walkthrough: WalkthroughData["walkthrough"]): string {
 export async function buildGuide(pr: PullRequest, walkthroughData: WalkthroughData): Promise<BuiltJob<Guide>> {
   const checkout = await ensureCheckout(pr);
   const { walkthrough, files } = walkthroughData;
-  return askClaudeWithRetry({
+  const ticket = await readTicket(pr);
+  const built = await askClaudeWithRetry({
     cwd: checkout.worktree,
     prompt: guidePrompt({
       pr,
@@ -178,10 +200,11 @@ export async function buildGuide(pr: PullRequest, walkthroughData: WalkthroughDa
       storySummary: `${walkthrough.story.whatItDoes}\n${walkthrough.story.whyNeeded}`,
       flowStory: flowStoryOf(walkthrough),
       tourNotes: walkthrough.tour.map((stop) => ({ file: stop.file, whyItMatters: stop.whyItMatters })),
-      ticket: await readTicket(pr),
+      ticket,
     }),
     jsonSchema: guideJsonSchema,
     parse: (raw) => guideSchema.parse(raw),
     addDirs: [],
   });
+  return checkFacts(built.data, { pr, checkout, files, ticket });
 }

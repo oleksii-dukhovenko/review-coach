@@ -91,12 +91,17 @@ npm install && npm run build && npm start     # http://127.0.0.1:4477
 - The inbox setting **Prepare on its own** controls which PRs are prepared automatically. The queue runs one job at a time.
 - PRs are checked out into `~/.cache/review-coach/worktrees`, never your own clones.
 - Claude runs as `claude -p` with read-only tools (`Read`, `Grep`, `Glob`), no MCP servers, and no hooks.
+- A second Claude, which did not write the review, checks every sentence against the code before you see it.
+  - It must quote the code that proves each claim. The app looks up every quote; an invented one removes the claim.
+  - Wrong claims are corrected. Claims it cannot prove are removed. The overview says how many the walkthrough lost.
+  - This adds a Claude run to every Prepare, Update and user story, so each takes longer and uses more of your limit.
+  - Chat answers are told to read the code first, but get no second check. Agent Desk's comments are not checked either.
 - A usage-limit error pauses preparing until you click "Retry now".
 - A PR that gets new commits is marked "Out of date". Click "Update".
   - Or tick "Update on its own" on that PR, in the inbox or on its page. It is off by default for every PR.
   - When on, each GitHub check (every 5 minutes) updates that PR if it fell behind. A failed update waits for you.
-- Update redoes only what changed:
-  - files whose changes only shifted lines keep their notes and questions, moved to the new lines;
+- Update rewrites only what changed, then checks every claim again:
+  - files whose changes only shifted lines keep their notes and questions, moved to the new lines, unless a claim is no longer true;
   - files with new changes go back to Claude, with their old stops, so still-valid questions keep their ids;
   - your answers, "Reviewed" checks, and draft comments carry over. Comments follow their line of code;
     if that code changed, the comment goes in the review summary instead;

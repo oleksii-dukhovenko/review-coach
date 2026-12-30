@@ -6,8 +6,8 @@ import { runClaudeJson } from "./claude.ts";
 import { getJob, getPr, saveJobData } from "./db.ts";
 import { plainWordsPrompt, type ItemToRewrite } from "./prompts.ts";
 import { plainWordsJsonSchema, plainWordsSchema, type TourStop } from "./schemas.ts";
-import type { DiffFile } from "./types.ts";
-import type { WalkthroughData } from "./walkthrough.ts";
+import type { DiffFile, PullRequest } from "./types.ts";
+import { checkWalkthrough, type WalkthroughData } from "./walkthrough.ts";
 
 type Note = TourStop["notes"][number];
 type Question = TourStop["questions"][number];
@@ -70,9 +70,7 @@ function walkthroughData(prKey: string): WalkthroughData {
   return data;
 }
 
-async function askForRewrites(prKey: string, data: WalkthroughData): Promise<Rewrites> {
-  const pr = getPr(prKey);
-  if (!pr) throw new Error(`Unknown PR ${prKey}`);
+async function askForRewrites(pr: PullRequest, data: WalkthroughData): Promise<Rewrites> {
   const { worktree } = await ensureCheckout(pr);
   const prompt = plainWordsPrompt(notesToRewrite(data), questionsToRewrite(data));
   const raw = await runClaudeJson({ cwd: worktree, prompt, jsonSchema: plainWordsJsonSchema, sessionId: randomUUID(), addDirs: [] });
@@ -80,11 +78,14 @@ async function askForRewrites(prKey: string, data: WalkthroughData): Promise<Rew
 }
 
 async function rewriteAndSave(prKey: string): Promise<void> {
-  const rewrites = await askForRewrites(prKey, walkthroughData(prKey));
-  saveJobData(prKey, "walkthrough", applyRewrites(walkthroughData(prKey), rewrites));
+  const pr = getPr(prKey);
+  if (!pr) throw new Error(`Unknown PR ${prKey}`);
+  const rewrites = await askForRewrites(pr, walkthroughData(prKey));
+  const checked = await checkWalkthrough(pr, applyRewrites(walkthroughData(prKey), rewrites));
+  saveJobData(prKey, "walkthrough", checked.data);
 }
 
-/** Rewrites every note and question in plain words, one run at a time per PR. */
+/** Rewrites every note and question in plain words and checks them, one run at a time per PR. */
 export function rewriteInPlainWords(prKey: string): Promise<void> {
   if (!pending.has(prKey)) pending.set(prKey, rewriteAndSave(prKey).finally(() => pending.delete(prKey)));
   return pending.get(prKey)!;

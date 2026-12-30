@@ -14,14 +14,7 @@ export function Markdown({ text }: { text: string }) {
 }
 
 export function ProofBadge({ proof }: { proof: Proof }) {
-  const location = `${proof.file}:${proof.line}`;
-  const label = proof.status === "proven" ? `Proven at ${location}` : "Guess, not verified";
-  return (
-    <span className={`chip ${proof.status}`} title={proof.note || location}>
-      {label}
-      {proof.note ? <span className="visually-hidden">{`: ${proof.note}`}</span> : null}
-    </span>
-  );
+  return <span className="chip proven">{`Proof: ${proof.file}:${proof.line}`}</span>;
 }
 
 function patchLineClass(line: string): string {
